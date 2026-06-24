@@ -1,0 +1,217 @@
+import type { Campaign, Popup, Reward, TargetingRule, ABTest, ReportMetrics, AppTheme } from './types'
+
+export const defaultTheme: AppTheme = {
+  colors: {
+    text: '#1E251E',
+    background: '#FFFBE9',
+    accent: '#7C3AED',
+    accentForeground: '#FFFFFF',
+  },
+  fonts: {
+    display: 'Inter',
+    body: 'DM Sans',
+  },
+  borderRadius: 16,
+}
+
+export const mockRewards: Reward[] = [
+  {
+    id: 'r1',
+    name: 'GET15',
+    type: 'percentage',
+    value: 15,
+    createdAt: '2026-06-18T13:52:00Z',
+    updatedAt: '2026-06-24T14:51:00Z',
+  },
+  {
+    id: 'r2',
+    name: 'WELCOME10',
+    type: 'percentage',
+    value: 10,
+    createdAt: '2026-06-10T09:00:00Z',
+    updatedAt: '2026-06-20T11:30:00Z',
+  },
+  {
+    id: 'r3',
+    name: 'SPIN20',
+    type: 'percentage',
+    value: 20,
+    createdAt: '2026-06-01T08:00:00Z',
+    updatedAt: '2026-06-22T16:00:00Z',
+  },
+]
+
+export const mockTargetingRules: TargetingRule[] = [
+  {
+    id: 'tr1',
+    name: 'New Visitors',
+    condition: 'not-visited',
+    usedInCampaigns: 3,
+    createdAt: '2026-06-01T00:00:00Z',
+  },
+  {
+    id: 'tr2',
+    name: 'Returning Visitors',
+    condition: 'visited',
+    usedInCampaigns: 1,
+    createdAt: '2026-06-05T00:00:00Z',
+  },
+]
+
+export const mockPopups: Popup[] = [
+  {
+    id: 'p1',
+    name: 'Summer Sale Popup',
+    type: 'mini-quiz',
+    status: 'published',
+    rewardId: 'r1',
+    triggers: [{ type: 'time-delay', value: 5 }, { type: 'scroll-depth', value: 30 }],
+    floatingButton: 'bottom-left',
+    collectEmail: true,
+    collectPhone: false,
+    optInType: 'single',
+    updatedAt: '2026-06-24T15:23:00Z',
+    createdAt: '2026-06-18T13:00:00Z',
+  },
+  {
+    id: 'p2',
+    name: 'Spin & Win',
+    type: 'spin-to-win',
+    status: 'published',
+    rewardId: 'r3',
+    triggers: [{ type: 'time-delay', value: 8 }],
+    floatingButton: 'bottom-right',
+    collectEmail: true,
+    collectPhone: true,
+    optInType: 'single',
+    updatedAt: '2026-06-23T10:00:00Z',
+    createdAt: '2026-06-15T09:00:00Z',
+  },
+  {
+    id: 'p3',
+    name: 'Welcome Discount',
+    type: 'micro-commitment',
+    status: 'draft',
+    rewardId: 'r2',
+    triggers: [{ type: 'scroll-depth', value: 50 }],
+    floatingButton: 'none',
+    collectEmail: true,
+    collectPhone: false,
+    optInType: 'single',
+    updatedAt: '2026-06-20T14:00:00Z',
+    createdAt: '2026-06-10T10:00:00Z',
+  },
+  {
+    id: 'p4',
+    name: 'Mystery Box Reveal',
+    type: 'mystery-box',
+    status: 'archived',
+    rewardId: 'r1',
+    triggers: [{ type: 'time-delay', value: 10 }],
+    floatingButton: 'bottom-left',
+    collectEmail: true,
+    collectPhone: false,
+    optInType: 'single',
+    updatedAt: '2026-06-15T12:00:00Z',
+    createdAt: '2026-06-01T08:00:00Z',
+  },
+  {
+    id: 'p5',
+    name: 'Cart Abandon Recovery',
+    type: 'mini-quiz',
+    status: 'published',
+    rewardId: 'r2',
+    triggers: [{ type: 'scroll-depth', value: 20 }],
+    floatingButton: 'bottom-right',
+    collectEmail: true,
+    collectPhone: false,
+    optInType: 'single',
+    updatedAt: '2026-06-22T09:00:00Z',
+    createdAt: '2026-06-12T11:00:00Z',
+  },
+]
+
+export const mockCampaigns: Campaign[] = [
+  {
+    id: 'c1',
+    name: 'Summer Sale 2026',
+    enabled: true,
+    targetingRuleId: 'tr1',
+    popupId: 'p1',
+    status: 'live',
+    createdAt: '2026-06-18T13:00:00Z',
+    updatedAt: '2026-06-24T15:23:00Z',
+  },
+  {
+    id: 'c2',
+    name: 'Spin & Win Campaign',
+    enabled: true,
+    targetingRuleId: 'tr1',
+    popupId: 'p2',
+    status: 'live',
+    createdAt: '2026-06-15T09:00:00Z',
+    updatedAt: '2026-06-23T10:00:00Z',
+  },
+  {
+    id: 'c3',
+    name: 'Welcome New Visitors',
+    enabled: false,
+    targetingRuleId: 'tr1',
+    popupId: 'p3',
+    status: 'draft',
+    createdAt: '2026-06-10T10:00:00Z',
+    updatedAt: '2026-06-20T14:00:00Z',
+  },
+  {
+    id: 'c4',
+    name: 'Cart Recovery',
+    enabled: true,
+    targetingRuleId: 'tr2',
+    popupId: 'p5',
+    status: 'live',
+    createdAt: '2026-06-12T11:00:00Z',
+    updatedAt: '2026-06-22T09:00:00Z',
+  },
+]
+
+export const mockABTests: ABTest[] = [
+  {
+    id: 'ab1',
+    name: 'Summer Sale A/B Test',
+    campaignId: 'c1',
+    variants: [
+      { popupId: 'p1', popupName: 'Summer Sale Popup', percentage: 50, visitors: 1842, optins: 312, conversions: 87, revenue: 4350 },
+      { popupId: 'p5', popupName: 'Cart Abandon Recovery', percentage: 50, visitors: 1798, optins: 248, conversions: 61, revenue: 3050 },
+    ],
+    aiEnabled: false,
+    durationDays: 14,
+    status: 'running',
+    startDate: '2026-06-10T00:00:00Z',
+  },
+  {
+    id: 'ab2',
+    name: 'Spin vs Quiz',
+    campaignId: 'c2',
+    variants: [
+      { popupId: 'p2', popupName: 'Spin & Win', percentage: 33, visitors: 980, optins: 224, conversions: 68, revenue: 3400 },
+      { popupId: 'p1', popupName: 'Summer Sale Popup', percentage: 33, visitors: 1010, optins: 187, conversions: 52, revenue: 2600 },
+      { popupId: 'p3', popupName: 'Welcome Discount', percentage: 34, visitors: 945, optins: 198, conversions: 55, revenue: 2750 },
+    ],
+    aiEnabled: true,
+    durationDays: 21,
+    status: 'completed',
+    startDate: '2026-06-01T00:00:00Z',
+    winnerVariantId: 'p2',
+  },
+]
+
+export const mockReportData: ReportMetrics[] = [
+  { date: 'Jun 1', visitors: 1200, optins: 180, purchases: 48, revenue: 2400 },
+  { date: 'Jun 5', visitors: 1450, optins: 230, purchases: 62, revenue: 3100 },
+  { date: 'Jun 10', visitors: 1800, optins: 310, purchases: 89, revenue: 4450 },
+  { date: 'Jun 15', visitors: 2100, optins: 378, purchases: 105, revenue: 5250 },
+  { date: 'Jun 18', visitors: 2400, optins: 432, purchases: 124, revenue: 6200 },
+  { date: 'Jun 20', visitors: 2650, optins: 477, purchases: 138, revenue: 6900 },
+  { date: 'Jun 22', visitors: 3100, optins: 558, purchases: 162, revenue: 8100 },
+  { date: 'Jun 24', visitors: 3400, optins: 612, purchases: 178, revenue: 8900 },
+]
