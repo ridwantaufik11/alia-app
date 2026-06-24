@@ -6,7 +6,7 @@ import {
   Plus, MoreHorizontal, ToggleLeft, ToggleRight, ExternalLink,
   FlaskConical, BarChart3, ChevronDown, ChevronUp, Trash2, Copy,
   Zap, X, AlertCircle, Info, Calendar, ListOrdered, PenLine, Check,
-  Play,
+  Settings2, OctagonX,
 } from 'lucide-react'
 import { useStore } from '@/lib/store'
 import { CampaignWizard } from '@/components/campaign-wizard'
@@ -41,39 +41,43 @@ function formatTime(iso: string) {
 
 export default function CampaignsPage() {
   const {
-    campaigns, popups, rewards, targetingRules, theme,
+    campaigns, popups, rewards, targetingRules, abTests,
     toggleCampaign, deleteCampaign,
     clonePopupAsVariant, addBlankVariantToCampaign, removeVariantFromCampaign,
-    addABTest,
+    addABTest, updateABTest,
   } = useStore()
 
   const [showWizard, setShowWizard] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
-  const [draftsExpandedIds, setDraftsExpandedIds] = useState<Set<string>>(new Set(['c1']))
+  const [variantsExpandedIds, setVariantsExpandedIds] = useState<Set<string>>(new Set(['c1']))
   const [addVariantMenuId, setAddVariantMenuId] = useState<string | null>(null)
-  const [variantMenuId, setVariantMenuId] = useState<string | null>(null) // per-variant ... menu
+  const [variantMenuId, setVariantMenuId] = useState<string | null>(null)
   const [abTestCampaignId, setAbTestCampaignId] = useState<string | null>(null)
-  const [abTestSmartMode, setAbTestSmartMode] = useState(false)
+  const [forceFinishTestId, setForceFinishTestId] = useState<string | null>(null)
 
   const getPopup = (id?: string) => popups.find((p) => p.id === id)
   const getReward = (id?: string) => rewards.find((r) => r.id === id)
   const getRule = (id: string) => targetingRules.find((r) => r.id === id)
   const getVariantPopups = (campaign: Campaign) =>
     campaign.variantPopupIds.map((id) => popups.find((p) => p.id === id)).filter(Boolean) as Popup[]
+  const getActiveTest = (campaignId: string) =>
+    abTests.find((t) => t.campaignId === campaignId && t.status === 'running')
 
-  const toggleDraftsExpanded = (campaignId: string) => {
-    setDraftsExpandedIds((prev) => {
+  const toggleVariantsExpanded = (campaignId: string) => {
+    setVariantsExpandedIds((prev) => {
       const next = new Set(prev)
       next.has(campaignId) ? next.delete(campaignId) : next.add(campaignId)
       return next
     })
   }
 
-  const openABTest = (campaignId: string, smart = false) => {
-    setAbTestCampaignId(campaignId)
-    setAbTestSmartMode(smart)
+  const handleAddVariant = (campaignId: string, mode: 'clone' | 'blank') => {
+    if (mode === 'clone') clonePopupAsVariant(campaignId)
+    else addBlankVariantToCampaign(campaignId)
     setAddVariantMenuId(null)
+    // Auto-expand variants section after adding
+    setVariantsExpandedIds((prev) => new Set(prev).add(campaignId))
   }
 
   return (
@@ -108,8 +112,10 @@ export default function CampaignsPage() {
             const rule = getRule(campaign.targetingRuleId)
             const isExpanded = expandedId === campaign.id
             const variantPopups = getVariantPopups(campaign)
-            const isDraftsExpanded = draftsExpandedIds.has(campaign.id)
             const hasVariants = variantPopups.length > 0
+            const isVariantsExpanded = variantsExpandedIds.has(campaign.id)
+            const activeTest = getActiveTest(campaign.id)
+            const testIsRunning = !!activeTest
 
             return (
               <div key={campaign.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden hover:border-slate-300 transition-colors">
@@ -134,6 +140,12 @@ export default function CampaignsPage() {
                       })}>
                         {campaign.status === 'live' ? 'Live' : campaign.status === 'draft' ? 'Draft' : 'Never published'}
                       </span>
+                      {testIsRunning && (
+                        <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-violet-100 text-violet-700 flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-violet-500 animate-pulse inline-block" />
+                          A/B test running
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Targeting: {rule?.name || 'No rule'} · Updated {formatDate(campaign.updatedAt)}
@@ -141,22 +153,22 @@ export default function CampaignsPage() {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
-                    {hasVariants ? (
-                      <button
-                        onClick={() => { setExpandedId(campaign.id); openABTest(campaign.id, false) }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                      >
-                        <FlaskConical className="w-3.5 h-3.5" /> A/B Test
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => setExpandedId(campaign.id)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-400 hover:bg-slate-50 hover:text-slate-600"
-                        title="Add variant popups to start A/B testing"
-                      >
-                        <FlaskConical className="w-3.5 h-3.5" /> A/B Test
-                      </button>
-                    )}
+                    <button
+                      onClick={() => {
+                        setExpandedId(campaign.id)
+                        if (hasVariants && !testIsRunning) setAbTestCampaignId(campaign.id)
+                      }}
+                      className={cn(
+                        'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors',
+                        hasVariants && !testIsRunning
+                          ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                          : 'border-slate-200 text-slate-300 cursor-default'
+                      )}
+                      disabled={testIsRunning}
+                      title={!hasVariants ? 'Add variant popups to start A/B testing' : testIsRunning ? 'A/B test is running' : undefined}
+                    >
+                      <FlaskConical className="w-3.5 h-3.5" /> A/B Test
+                    </button>
                     <Link href="/reports" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50">
                       <BarChart3 className="w-3.5 h-3.5" /> Analytics
                     </Link>
@@ -183,7 +195,7 @@ export default function CampaignsPage() {
                       )}
                     </div>
 
-                    <div className="p-1.5 rounded-lg text-slate-400 pointer-events-none" onClick={(e) => { e.stopPropagation() }}>
+                    <div className="p-1.5 rounded-lg text-slate-400 pointer-events-none">
                       {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                     </div>
                   </div>
@@ -193,7 +205,7 @@ export default function CampaignsPage() {
                 {isExpanded && (
                   <div className="border-t border-slate-100">
                     {/* Active popup section */}
-                    <div className="px-5 pt-4 pb-3 bg-white">
+                    <div className="px-5 pt-4 pb-4 bg-white">
                       <div className="flex items-center justify-between mb-3">
                         <div>
                           <p className="text-sm font-semibold text-slate-700">Active popup</p>
@@ -212,9 +224,7 @@ export default function CampaignsPage() {
                             {POPUP_TYPE_EMOJI[popup.type]}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
-                              <p className="font-medium text-slate-900 text-sm">{popup.name}</p>
-                            </div>
+                            <p className="font-medium text-slate-900 text-sm">{popup.name}</p>
                             <p className="text-xs text-slate-500 mt-0.5">
                               {POPUP_TYPE_LABELS[popup.type]} · Edited at {formatTime(popup.updatedAt)}
                             </p>
@@ -229,6 +239,34 @@ export default function CampaignsPage() {
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
+                            {/* "Add variant" only shown when no variants exist and no test running */}
+                            {!hasVariants && !testIsRunning && (
+                              <div className="relative">
+                                <button
+                                  onClick={() => setAddVariantMenuId(addVariantMenuId === campaign.id ? null : campaign.id)}
+                                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+                                >
+                                  <Plus className="w-3.5 h-3.5" /> Add variant
+                                  <ChevronDown className="w-3 h-3" />
+                                </button>
+                                {addVariantMenuId === campaign.id && (
+                                  <div className="absolute right-0 top-10 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 w-48">
+                                    <button
+                                      onClick={() => handleAddVariant(campaign.id, 'clone')}
+                                      className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
+                                    >
+                                      <Copy className="w-3.5 h-3.5 text-slate-400" /> Clone active popup
+                                    </button>
+                                    <button
+                                      onClick={() => handleAddVariant(campaign.id, 'blank')}
+                                      className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
+                                    >
+                                      <PenLine className="w-3.5 h-3.5 text-slate-400" /> Create from scratch
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                             <Link
                               href={`/popups/${popup.id}`}
                               className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-white transition-colors"
@@ -250,80 +288,90 @@ export default function CampaignsPage() {
                       )}
                     </div>
 
-                    {/* Drafts / Variants section */}
-                    <div className="border-t border-slate-100 px-5 py-4 bg-slate-50">
-                      <div className="flex items-start justify-between mb-3 gap-4">
-                        <button
-                          onClick={() => toggleDraftsExpanded(campaign.id)}
-                          className="flex items-start gap-1.5 text-left"
-                        >
-                          <div className="mt-0.5">
-                            {isDraftsExpanded ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
-                          </div>
-                          <div>
-                            <p className="text-sm font-semibold text-slate-700">Drafts ({variantPopups.length})</p>
-                            <p className="text-xs text-slate-400 mt-0.5">
-                              {hasVariants ? 'Draft new variants here. Click "Start new A/B test" when ready.' : 'Add variant popups to run an A/B test.'}
-                            </p>
-                          </div>
-                        </button>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          {/* Add test variant dropdown */}
-                          <div className="relative">
-                            <button
-                              onClick={() => setAddVariantMenuId(addVariantMenuId === campaign.id ? null : campaign.id)}
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50"
-                            >
-                              <Plus className="w-3.5 h-3.5" /> Add test variant
-                              <ChevronDown className="w-3 h-3 ml-0.5" />
-                            </button>
-                            {addVariantMenuId === campaign.id && (
-                              <div className="absolute right-0 top-9 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 w-48">
-                                <button
-                                  onClick={() => { clonePopupAsVariant(campaign.id); setAddVariantMenuId(null) }}
-                                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
-                                >
-                                  <Copy className="w-3.5 h-3.5 text-slate-400" /> Clone active popup
-                                </button>
-                                <button
-                                  onClick={() => { addBlankVariantToCampaign(campaign.id); setAddVariantMenuId(null) }}
-                                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
-                                >
-                                  <PenLine className="w-3.5 h-3.5 text-slate-400" /> Create from scratch
-                                </button>
+                    {/* Variants section — only shown when variants exist */}
+                    {hasVariants && (
+                      <div className="border-t border-slate-100 px-5 py-4 bg-slate-50">
+                        {/* Running test banner */}
+                        {testIsRunning && activeTest && (
+                          <div className="mb-4 flex items-center justify-between gap-4 bg-violet-50 border border-violet-200 rounded-xl px-4 py-3">
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-2 h-2 rounded-full bg-violet-500 animate-pulse shrink-0" />
+                              <div>
+                                <p className="text-sm font-semibold text-violet-800">"{activeTest.name}" is running</p>
+                                <p className="text-xs text-violet-600 mt-0.5">
+                                  {activeTest.durationDays} days · started {formatDate(activeTest.startDate)} · winner auto-selected when time ends
+                                </p>
                               </div>
+                            </div>
+                            <button
+                              onClick={() => setForceFinishTestId(activeTest.id)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-300 text-xs font-medium text-violet-700 hover:bg-violet-100 transition-colors shrink-0"
+                            >
+                              <OctagonX className="w-3.5 h-3.5" /> Force finish
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Variants header */}
+                        <div className="flex items-center justify-between mb-3 gap-4">
+                          <button
+                            onClick={() => toggleVariantsExpanded(campaign.id)}
+                            className="flex items-center gap-1.5 text-left"
+                          >
+                            {isVariantsExpanded
+                              ? <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                              : <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />}
+                            <p className="text-sm font-semibold text-slate-700">
+                              Variants ({variantPopups.length})
+                            </p>
+                          </button>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {!testIsRunning && (
+                              <>
+                                {/* Add variant dropdown */}
+                                <div className="relative">
+                                  <button
+                                    onClick={() => setAddVariantMenuId(addVariantMenuId === campaign.id ? null : campaign.id)}
+                                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" /> Add variant
+                                    <ChevronDown className="w-3 h-3" />
+                                  </button>
+                                  {addVariantMenuId === campaign.id && (
+                                    <div className="absolute right-0 top-9 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 w-48">
+                                      <button
+                                        onClick={() => handleAddVariant(campaign.id, 'clone')}
+                                        className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
+                                      >
+                                        <Copy className="w-3.5 h-3.5 text-slate-400" /> Clone active popup
+                                      </button>
+                                      <button
+                                        onClick={() => handleAddVariant(campaign.id, 'blank')}
+                                        className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
+                                      >
+                                        <PenLine className="w-3.5 h-3.5 text-slate-400" /> Create from scratch
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Configure A/B Test — primary action */}
+                                <button
+                                  onClick={() => setAbTestCampaignId(campaign.id)}
+                                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 transition-colors"
+                                >
+                                  <Settings2 className="w-3.5 h-3.5" /> Configure A/B Test
+                                </button>
+                              </>
                             )}
                           </div>
-
-                          {hasVariants && (
-                            <button
-                              onClick={() => openABTest(campaign.id, false)}
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50"
-                            >
-                              <Play className="w-3.5 h-3.5" /> Start new A/B test
-                            </button>
-                          )}
-
-                          <button
-                            onClick={() => openABTest(campaign.id, true)}
-                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 text-white text-xs font-medium hover:bg-violet-700 transition-colors"
-                          >
-                            <Zap className="w-3.5 h-3.5" /> Create Smart Test
-                          </button>
                         </div>
-                      </div>
 
-                      {/* Variant cards */}
-                      {isDraftsExpanded && (
-                        <div className="space-y-2">
-                          {variantPopups.length === 0 ? (
-                            <div className="text-center py-8 border border-dashed border-slate-300 rounded-xl">
-                              <p className="text-sm text-slate-400 mb-1">No variants yet</p>
-                              <p className="text-xs text-slate-400">Clone the active popup or create from scratch to add a variant.</p>
-                            </div>
-                          ) : (
-                            variantPopups.map((vPopup) => {
+                        {/* Variant cards */}
+                        {isVariantsExpanded && (
+                          <div className="space-y-2">
+                            {variantPopups.map((vPopup) => {
                               const vReward = getReward(vPopup.rewardId)
                               const isBlank = vPopup.type === 'blank'
                               return (
@@ -370,35 +418,37 @@ export default function CampaignsPage() {
                                         <ExternalLink className="w-3.5 h-3.5" /> Preview
                                       </Link>
                                     )}
-                                    <div className="relative">
-                                      <button
-                                        onClick={() => setVariantMenuId(variantMenuId === vPopup.id ? null : vPopup.id)}
-                                        className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-colors"
-                                      >
-                                        <MoreHorizontal className="w-4 h-4" />
-                                      </button>
-                                      {variantMenuId === vPopup.id && (
-                                        <div className="absolute right-0 top-9 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 w-44">
-                                          <button className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50">
-                                            <Copy className="w-3.5 h-3.5 text-slate-400" /> Duplicate
-                                          </button>
-                                          <button
-                                            onClick={() => { removeVariantFromCampaign(campaign.id, vPopup.id); setVariantMenuId(null) }}
-                                            className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50"
-                                          >
-                                            <Trash2 className="w-3.5 h-3.5" /> Remove variant
-                                          </button>
-                                        </div>
-                                      )}
-                                    </div>
+                                    {!testIsRunning && (
+                                      <div className="relative">
+                                        <button
+                                          onClick={() => setVariantMenuId(variantMenuId === vPopup.id ? null : vPopup.id)}
+                                          className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-colors"
+                                        >
+                                          <MoreHorizontal className="w-4 h-4" />
+                                        </button>
+                                        {variantMenuId === vPopup.id && (
+                                          <div className="absolute right-0 top-9 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 w-44">
+                                            <button className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50">
+                                              <Copy className="w-3.5 h-3.5 text-slate-400" /> Duplicate
+                                            </button>
+                                            <button
+                                              onClick={() => { removeVariantFromCampaign(campaign.id, vPopup.id); setVariantMenuId(null) }}
+                                              className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" /> Remove variant
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               )
-                            })
-                          )}
-                        </div>
-                      )}
-                    </div>
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -424,8 +474,6 @@ export default function CampaignsPage() {
             campaign={campaign}
             mainPopup={mainPopup}
             variantPopups={variantPopups}
-            rewards={rewards}
-            smartMode={abTestSmartMode}
             onClose={() => setAbTestCampaignId(null)}
             onStart={(test) => {
               addABTest(test)
@@ -435,7 +483,44 @@ export default function CampaignsPage() {
         )
       })()}
 
-      {/* Backdrop for any open menus */}
+      {/* Force finish confirmation */}
+      {forceFinishTestId && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-8 w-full max-w-md shadow-2xl">
+            <h3 className="text-lg font-bold text-slate-900 mb-2">Force finish A/B test?</h3>
+            <p className="text-sm text-slate-500 mb-6">
+              The test will end immediately. The best-performing variant so far will be automatically selected as the winner and become the active popup.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setForceFinishTestId(null)}
+                className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 font-medium hover:bg-slate-50"
+              >
+                Keep running
+              </button>
+              <button
+                onClick={() => {
+                  const test = abTests.find((t) => t.id === forceFinishTestId)
+                  if (test) {
+                    const winner = [...test.variants].sort((a, b) =>
+                      (b.optins / Math.max(b.visitors, 1)) - (a.optins / Math.max(a.visitors, 1))
+                    )[0]
+                    updateABTest(forceFinishTestId, {
+                      status: 'completed',
+                      winnerVariantId: winner?.popupId,
+                    })
+                  }
+                  setForceFinishTestId(null)
+                }}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-violet-600 text-white text-sm font-medium hover:bg-violet-700"
+              >
+                End test & pick winner
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {(openMenuId || addVariantMenuId || variantMenuId) && (
         <div
           className="fixed inset-0 z-[5]"
@@ -447,13 +532,11 @@ export default function CampaignsPage() {
 }
 
 function StartABTestModal({
-  campaign, mainPopup, variantPopups, rewards, smartMode, onClose, onStart,
+  campaign, mainPopup, variantPopups, onClose, onStart,
 }: {
   campaign: Campaign
   mainPopup?: Popup
   variantPopups: Popup[]
-  rewards: Reward[]
-  smartMode: boolean
   onClose: () => void
   onStart: (test: Omit<ABTest, 'id'>) => void
 }) {
@@ -472,7 +555,7 @@ function StartABTestModal({
     Object.fromEntries(allPopups.map((p, i) => [p.id, equalPct + (i === 0 ? remainder : 0)]))
   )
   const [duration, setDuration] = useState(14)
-  const [aiEnabled, setAiEnabled] = useState(smartMode)
+  const [aiEnabled, setAiEnabled] = useState(false)
 
   const totalWeight = Object.values(weights).reduce((s, w) => s + w, 0)
 
@@ -515,9 +598,8 @@ function StartABTestModal({
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
-        {/* Modal header */}
         <div className="flex items-center justify-between px-8 py-6 border-b border-slate-100">
-          <h2 className="text-xl font-bold text-slate-900">New A/B test</h2>
+          <h2 className="text-xl font-bold text-slate-900">Configure A/B test</h2>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors">
             <X className="w-5 h-5" />
           </button>
@@ -532,7 +614,7 @@ function StartABTestModal({
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
               <AlertCircle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
               <p className="text-sm text-amber-700">
-                You need at least 2 built popups (the active popup + at least one non-blank variant) to start an A/B test.
+                You need at least 2 built popups (active popup + at least one non-blank variant) to start an A/B test.
               </p>
             </div>
           )}
@@ -600,7 +682,6 @@ function StartABTestModal({
                   </button>
                 </div>
               </div>
-
               <div className="space-y-1">
                 {allPopups.map((p) => (
                   <div key={p.id} className="flex items-center gap-3 py-2">
@@ -670,14 +751,13 @@ function StartABTestModal({
           <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 flex items-start gap-3">
             <Info className="w-4 h-4 text-blue-500 mt-0.5 shrink-0" />
             <p className="text-sm text-blue-700 leading-relaxed">
-              After <strong>{duration} days</strong>, the test ends and the best-performing variant automatically
-              becomes the active popup for <strong>{campaign.name}</strong>.
-              You can also end the test early and pick a winner manually at any time.
+              After <strong>{duration} days</strong>, the test ends and the best-performing variant
+              automatically becomes the active popup for <strong>{campaign.name}</strong>.
+              You can force-finish the test early to pick a winner manually.
             </p>
           </div>
         </div>
 
-        {/* Footer */}
         <div className="flex items-center justify-end gap-3 px-8 py-5 border-t border-slate-100">
           <button onClick={onClose} className="px-5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 font-medium hover:bg-slate-50 transition-colors">
             Cancel

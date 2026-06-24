@@ -165,11 +165,12 @@ export const useStore = create<AppStore>()(
         if (!campaign?.popupId) return null
         const source = get().popups.find((p) => p.id === campaign.popupId)
         if (!source) return null
+        const variantNumber = campaign.variantPopupIds.length + 1
         const now = new Date().toISOString()
         const clone: Popup = {
           ...source,
           id: generateId(),
-          name: `${source.name} — Copy`,
+          name: `${source.name} - Variant ${variantNumber}`,
           status: 'draft',
           createdAt: now,
           updatedAt: now,
@@ -186,10 +187,14 @@ export const useStore = create<AppStore>()(
       },
 
       addBlankVariantToCampaign: (campaignId) => {
+        const campaign = get().campaigns.find((c) => c.id === campaignId)
+        const source = campaign?.popupId ? get().popups.find((p) => p.id === campaign.popupId) : null
+        const variantNumber = campaign ? campaign.variantPopupIds.length + 1 : 1
+        const baseName = source?.name ?? 'Popup'
         const now = new Date().toISOString()
         const blank: Popup = {
           id: generateId(),
-          name: 'Untitled popup',
+          name: `${baseName} - Variant ${variantNumber}`,
           type: 'blank',
           status: 'draft',
           triggers: [],

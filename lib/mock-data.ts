@@ -132,7 +132,7 @@ export const mockPopups: Popup[] = [
   // Variant popups for Summer Sale 2026 (c1)
   {
     id: 'p6',
-    name: 'Summer Sale Popup — Variant A',
+    name: 'Summer Sale Popup - Variant 1',
     type: 'mini-quiz',
     status: 'draft',
     rewardId: 'r1',
@@ -146,7 +146,7 @@ export const mockPopups: Popup[] = [
   },
   {
     id: 'p7',
-    name: 'Summer Sale Popup — Variant B',
+    name: 'Summer Sale Popup - Variant 2',
     type: 'spin-to-win',
     status: 'draft',
     rewardId: 'r1',
@@ -160,7 +160,7 @@ export const mockPopups: Popup[] = [
   },
   {
     id: 'p8',
-    name: 'Summer Sale Popup — Variant C',
+    name: 'Summer Sale Popup - Variant 3',
     type: 'blank',
     status: 'draft',
     triggers: [],
