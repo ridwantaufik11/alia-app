@@ -48,6 +48,12 @@ interface AppStore {
   addTargetingRule: (rule: Omit<TargetingRule, 'id' | 'createdAt' | 'usedInCampaigns'>) => TargetingRule
   deleteTargetingRule: (id: string) => void
 
+  // Variant actions
+  clonePopupAsVariant: (campaignId: string) => Popup | null
+  addBlankVariantToCampaign: (campaignId: string) => Popup
+  removeVariantFromCampaign: (campaignId: string, popupId: string) => void
+  promoteVariantToActive: (campaignId: string, popupId: string) => void
+
   // A/B test actions
   addABTest: (test: Omit<ABTest, 'id'>) => ABTest
   updateABTest: (id: string, updates: Partial<ABTest>) => void
@@ -154,6 +160,93 @@ export const useStore = create<AppStore>()(
         set((state) => ({ targetingRules: state.targetingRules.filter((r) => r.id !== id) }))
       },
 
+      clonePopupAsVariant: (campaignId) => {
+        const campaign = get().campaigns.find((c) => c.id === campaignId)
+        if (!campaign?.popupId) return null
+        const source = get().popups.find((p) => p.id === campaign.popupId)
+        if (!source) return null
+        const now = new Date().toISOString()
+        const clone: Popup = {
+          ...source,
+          id: generateId(),
+          name: `${source.name} — Copy`,
+          status: 'draft',
+          createdAt: now,
+          updatedAt: now,
+        }
+        set((state) => ({
+          popups: [clone, ...state.popups],
+          campaigns: state.campaigns.map((c) =>
+            c.id === campaignId
+              ? { ...c, variantPopupIds: [...c.variantPopupIds, clone.id], updatedAt: now }
+              : c
+          ),
+        }))
+        return clone
+      },
+
+      addBlankVariantToCampaign: (campaignId) => {
+        const now = new Date().toISOString()
+        const blank: Popup = {
+          id: generateId(),
+          name: 'Untitled popup',
+          type: 'blank',
+          status: 'draft',
+          triggers: [],
+          floatingButton: 'none',
+          collectEmail: false,
+          collectPhone: false,
+          optInType: 'single',
+          createdAt: now,
+          updatedAt: now,
+        }
+        set((state) => ({
+          popups: [blank, ...state.popups],
+          campaigns: state.campaigns.map((c) =>
+            c.id === campaignId
+              ? { ...c, variantPopupIds: [...c.variantPopupIds, blank.id], updatedAt: now }
+              : c
+          ),
+        }))
+        return blank
+      },
+
+      removeVariantFromCampaign: (campaignId, popupId) => {
+        const now = new Date().toISOString()
+        set((state) => ({
+          campaigns: state.campaigns.map((c) =>
+            c.id === campaignId
+              ? { ...c, variantPopupIds: c.variantPopupIds.filter((id) => id !== popupId), updatedAt: now }
+              : c
+          ),
+          popups: state.popups.filter((p) => p.id !== popupId),
+        }))
+      },
+
+      promoteVariantToActive: (campaignId, popupId) => {
+        const now = new Date().toISOString()
+        set((state) => {
+          const campaign = state.campaigns.find((c) => c.id === campaignId)
+          if (!campaign) return state
+          const oldActiveId = campaign.popupId
+          return {
+            campaigns: state.campaigns.map((c) =>
+              c.id === campaignId
+                ? {
+                    ...c,
+                    popupId,
+                    variantPopupIds: [
+                      ...c.variantPopupIds.filter((id) => id !== popupId),
+                      ...(oldActiveId ? [oldActiveId] : []),
+                    ],
+                    updatedAt: now,
+                  }
+                : c
+            ),
+          }
+        })
+      },
+
       addABTest: (test) => {
         const newTest: ABTest = { ...test, id: generateId() }
         set((state) => ({ abTests: [newTest, ...state.abTests] }))
@@ -181,6 +274,19 @@ export const useStore = create<AppStore>()(
         set((state) => ({ settings: { ...state.settings, ...settings } }))
       },
     }),
-    { name: 'alia-store' }
+    {
+      name: 'alia-store',
+      version: 1,
+      migrate: (state: unknown, version: number) => {
+        const s = state as Record<string, unknown>
+        if (version === 0 && Array.isArray(s.campaigns)) {
+          s.campaigns = (s.campaigns as Array<Record<string, unknown>>).map((c) => ({
+            variantPopupIds: [],
+            ...c,
+          }))
+        }
+        return s
+      },
+    }
   )
 )

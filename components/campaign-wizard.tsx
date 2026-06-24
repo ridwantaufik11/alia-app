@@ -1,44 +1,44 @@
 'use client'
 
 import { useState } from 'react'
-import { X, ChevronRight, ChevronLeft, Check, Plus } from 'lucide-react'
-import type { PopupType, FloatingButtonPosition, Trigger, AppTheme, Reward } from '@/lib/types'
+import { X, ChevronRight, ChevronLeft, Check, Plus, GripVertical } from 'lucide-react'
+import type { PopupType, FloatingButtonPosition, Trigger, AppTheme, Reward, WizardState } from '@/lib/types'
 import { defaultTheme } from '@/lib/mock-data'
 import { useStore } from '@/lib/store'
 import { generateId } from '@/lib/utils'
 import { PopupPreview } from './popup-preview'
+import { RealisticPopupPreview } from './realistic-popup-preview'
 
-interface WizardState {
-  step: number
-  campaignName: string
-  popupType: PopupType
-  theme: AppTheme
-  floatingButton: FloatingButtonPosition
-  collectEmail: boolean
-  collectPhone: boolean
-  legalName: string
-  tosUrl: string
-  privacyUrl: string
-  rewardId: string
-  triggers: Trigger[]
-}
 
-const POPUP_TYPES: { type: PopupType; label: string; desc: string; badge?: string }[] = [
-  { type: 'mini-quiz', label: 'Mini Quiz', desc: 'Highest signup rate', badge: '⭐ Top Performer' },
-  { type: 'spin-to-win', label: 'Spin to Win', desc: 'Gamified email capture' },
-  { type: 'mystery-box', label: 'Mystery Box', desc: 'Pick a box to reveal a hidden discount', badge: 'New' },
-  { type: 'scratch-off', label: 'Scratch Off', desc: 'Interactive scratch-off card', badge: 'New' },
-  { type: 'plinko', label: 'Plinko', desc: 'Drop the ball to win', badge: 'New' },
-  { type: 'micro-commitment', label: 'Micro Commitment', desc: 'Yes/No offer commitment' },
-  { type: 'none', label: 'None', desc: 'Jump straight into signup', badge: '⚠️ Not recommended' },
+const POPUP_TYPES: { type: PopupType; label: string; desc: string; badge?: string; badgeVariant?: 'top' | 'new' | 'warn' }[] = [
+  { type: 'mini-quiz', label: 'Mini quiz', desc: 'Collect and send zero-party data to integrations', badge: 'Highest signup rate', badgeVariant: 'top' },
+  { type: 'spin-to-win', label: 'Spin to win', desc: '' },
+  { type: 'mystery-box', label: 'Mystery box', desc: 'Pick a mystery box to reveal a hidden discount', badge: 'New', badgeVariant: 'new' },
+  { type: 'scratch-off', label: 'Scratch off', desc: 'Interactive scratch-off that reveals a reward underneath', badge: 'New', badgeVariant: 'new' },
+  { type: 'plinko', label: 'Plinko', desc: '', badge: 'New', badgeVariant: 'new' },
+  { type: 'micro-commitment', label: 'Micro commitment', desc: 'Ask users whether or not they\'re interested in your offer' },
+  { type: 'none', label: 'None', desc: 'Jump straight into signup', badge: 'Not recommended', badgeVariant: 'warn' },
 ]
 
 const FONTS = ['Inter', 'DM Sans', 'Roboto', 'Poppins', 'Playfair Display', 'Montserrat']
 
-const STEPS = [
-  'Template', 'Theme', 'Logo', 'Floating Button',
-  'First Step', 'Collection', 'Reward', 'Opt-in', 'Triggers',
-]
+// Step labels shown in the stepper (Template removed — type is chosen inside First step)
+const ALL_STEPS = ['Theme', 'Logo', 'Floating button', 'First step', 'Collection', 'Reward', 'Opt-in', 'Triggers & Targeting']
+
+// For `none` type there is no game/first-step, so skip index 3 ("First step")
+const NONE_STEPS = ALL_STEPS.filter((_, i) => i !== 3)
+
+function getSteps(type: PopupType) {
+  return type === 'none' ? NONE_STEPS : ALL_STEPS
+}
+
+// Maps visible step index → case number used in StepContent switch
+// Cases: 0=Theme 1=Logo 2=Floating 3=First-step 4=Collection 5=Reward 6=Opt-in 7=Triggers
+function getStepCase(type: PopupType, visibleIdx: number): number {
+  if (type !== 'none') return visibleIdx
+  // `none` skips case 3 (First step): indices 0-2 map as-is, 3+ shift up by 1
+  return visibleIdx < 3 ? visibleIdx : visibleIdx + 1
+}
 
 interface Props {
   onClose: () => void
@@ -60,7 +60,13 @@ export function CampaignWizard({ onClose, onComplete }: Props) {
     tosUrl: settings.tosUrl,
     privacyUrl: settings.privacyUrl,
     rewardId: rewards[0]?.id || '',
+    optInType: 'single',
     triggers: [{ type: 'time-delay', value: 5 }],
+    targeting: 'all',
+    quizQuestion: 'Who are you shopping for today?',
+    quizAnswers: ['Myself', 'Someone else'],
+    spinSlices: ['5% off', 'Free shipping', '$10 off'],
+    plinkoOtherBuckets: ['5% off', 'Free shipping', '$10 off', '10% off'],
   })
 
   const [nameInput, setNameInput] = useState('')
@@ -70,11 +76,24 @@ export function CampaignWizard({ onClose, onComplete }: Props) {
 
   const { step } = state
 
+  const steps = getSteps(state.popupType)
+  const currentCase = getStepCase(state.popupType, step)
+
   const update = (patch: Partial<WizardState>) =>
-    setState((prev) => ({ ...prev, ...patch }))
+    setState((prev) => {
+      const next = { ...prev, ...patch }
+      // If type changed and current step is now out of range, clamp it
+      if (patch.popupType !== undefined) {
+        const newSteps = getSteps(patch.popupType)
+        if (prev.step >= newSteps.length) {
+          next.step = newSteps.length - 1
+        }
+      }
+      return next
+    })
 
   const canProceed = () => {
-    if (step === 6 && !state.rewardId) return false
+    if (currentCase === 5 && !state.rewardId) return false  // Reward step
     return true
   }
 
@@ -96,6 +115,7 @@ export function CampaignWizard({ onClose, onComplete }: Props) {
       enabled: false,
       targetingRuleId: 'tr1',
       popupId: popup.id,
+      variantPopupIds: [],
       status: 'draft',
     })
     onComplete()
@@ -139,18 +159,23 @@ export function CampaignWizard({ onClose, onComplete }: Props) {
           <p className="text-sm text-slate-500">Build your popup</p>
         </div>
         {/* Step indicator */}
-        <div className="flex items-center gap-1.5 absolute left-1/2 -translate-x-1/2">
-          {STEPS.map((s, i) => (
-            <div key={s} className="flex items-center gap-1.5">
-              <div
-                className={`flex items-center justify-center w-6 h-6 rounded-full text-xs font-medium transition-colors ${
-                  i < step ? 'bg-violet-600 text-white' : i === step ? 'bg-violet-600 text-white ring-2 ring-violet-200' : 'bg-slate-100 text-slate-400'
-                }`}
-              >
-                {i < step ? <Check className="w-3 h-3" /> : i + 1}
+        <div className="flex items-center gap-0 absolute left-1/2 -translate-x-1/2">
+          {steps.map((s, i) => (
+            <div key={s} className="flex items-center">
+              <div className="flex flex-col items-center">
+                <div
+                  className={`flex items-center justify-center w-6 h-6 rounded-full text-xs font-medium transition-colors ${
+                    i < step ? 'bg-violet-600 text-white' : i === step ? 'bg-violet-600 text-white ring-2 ring-violet-200' : 'bg-slate-100 text-slate-400'
+                  }`}
+                >
+                  {i < step ? <Check className="w-3 h-3" /> : i + 1}
+                </div>
+                <span className={`text-[9px] mt-0.5 whitespace-nowrap font-medium transition-colors ${
+                  i <= step ? 'text-violet-600' : 'text-slate-400'
+                }`}>{s}</span>
               </div>
-              {i < STEPS.length - 1 && (
-                <div className={`w-4 h-0.5 rounded ${i < step ? 'bg-violet-600' : 'bg-slate-200'}`} />
+              {i < steps.length - 1 && (
+                <div className={`w-6 h-0.5 rounded mb-3 ${i < step ? 'bg-violet-600' : 'bg-slate-200'}`} />
               )}
             </div>
           ))}
@@ -164,17 +189,36 @@ export function CampaignWizard({ onClose, onComplete }: Props) {
       <div className="flex-1 overflow-hidden flex">
         {/* Left: controls */}
         <div className="flex-1 overflow-y-auto px-12 py-8 max-w-xl mx-auto w-full">
-          <StepContent step={step} state={state} update={update} rewards={rewards}
+            <StepContent step={currentCase} state={state} update={update} rewards={rewards}
             newRewardName={newRewardName} setNewRewardName={setNewRewardName}
             showNewReward={showNewReward} setShowNewReward={setShowNewReward}
             addReward={useStore.getState().addReward} />
         </div>
 
         {/* Right: preview */}
-        <div className="w-80 bg-slate-50 border-l border-slate-200 flex items-center justify-center p-8 shrink-0">
-          <div className="text-center">
-            <p className="text-xs text-slate-400 mb-4 uppercase tracking-wider font-medium">Preview</p>
-            <PopupPreview type={state.popupType} theme={state.theme} scale={0.85} />
+        <div className="w-96 bg-slate-50 border-l border-slate-200 flex items-center justify-center p-6 shrink-0 overflow-y-auto">
+          <div className="text-center w-full flex flex-col items-center gap-3">
+            {currentCase === 2 ? (
+              <>
+                <p className="text-xs text-slate-400 uppercase tracking-wider font-medium">Preview</p>
+                <FloatingButtonPreview position={state.floatingButton} theme={state.theme} />
+              </>
+            ) : currentCase === 3 ? (
+              <RealisticPopupPreview
+                type={state.popupType}
+                theme={state.theme}
+                rewardName={rewards.find(r => r.id === state.rewardId)?.name ?? 'GET15'}
+                quizQuestion={state.quizQuestion}
+                quizAnswers={state.quizAnswers}
+                spinSlices={state.spinSlices}
+                plinkoOtherBuckets={state.plinkoOtherBuckets}
+              />
+            ) : (
+              <>
+                <p className="text-xs text-slate-400 uppercase tracking-wider font-medium">Preview</p>
+                <PopupPreview type={state.popupType} theme={state.theme} scale={0.85} />
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -188,8 +232,8 @@ export function CampaignWizard({ onClose, onComplete }: Props) {
         >
           <ChevronLeft className="w-4 h-4" /> Back
         </button>
-        <span className="text-sm text-slate-400">{step + 1} of {STEPS.length}</span>
-        {step < STEPS.length - 1 ? (
+        <span className="text-sm text-slate-400">{step + 1} of {steps.length}</span>
+        {step < steps.length - 1 ? (
           <button
             disabled={!canProceed()}
             onClick={() => update({ step: step + 1 })}
@@ -225,38 +269,16 @@ function StepContent({
   addReward: (reward: Omit<Reward, 'id' | 'createdAt' | 'updatedAt'>) => Reward
 }) {
   switch (step) {
-    case 0: // Template / Popup type
+    case 3: // First step — type selection + config
       return (
-        <div>
-          <h3 className="text-2xl font-bold text-slate-900 mb-1">Choose a template</h3>
-          <p className="text-slate-500 mb-6">A template is a starting point. You'll customize everything next.</p>
-          <div className="grid grid-cols-2 gap-3">
-            {POPUP_TYPES.map(({ type, label, desc, badge }) => (
-              <button
-                key={type}
-                onClick={() => update({ popupType: type })}
-                className={`text-left p-4 rounded-xl border-2 transition-all ${
-                  state.popupType === type
-                    ? 'border-violet-600 bg-violet-50'
-                    : 'border-slate-200 hover:border-slate-300 bg-white'
-                }`}
-              >
-                {badge && (
-                  <span className={`inline-block text-[10px] font-medium px-2 py-0.5 rounded-full mb-2 ${
-                    badge.includes('Top') ? 'bg-amber-100 text-amber-700' :
-                    badge.includes('Not') ? 'bg-red-100 text-red-600' :
-                    'bg-emerald-100 text-emerald-700'
-                  }`}>{badge}</span>
-                )}
-                <p className="font-semibold text-slate-900 text-sm">{label}</p>
-                <p className="text-xs text-slate-500 mt-0.5">{desc}</p>
-              </button>
-            ))}
-          </div>
-        </div>
+        <FirstStepPanel state={state} update={update} rewards={rewards}
+          newRewardName={newRewardName} setNewRewardName={setNewRewardName}
+          showNewReward={showNewReward} setShowNewReward={setShowNewReward}
+          addReward={addReward}
+        />
       )
 
-    case 1: // Theme
+    case 0: // Theme
       return (
         <div>
           <h3 className="text-2xl font-bold text-slate-900 mb-1">Customize your theme</h3>
@@ -322,7 +344,7 @@ function StepContent({
         </div>
       )
 
-    case 2: // Logo
+    case 1: // Logo
       return (
         <div>
           <h3 className="text-2xl font-bold text-slate-900 mb-1">Upload your logo</h3>
@@ -338,7 +360,7 @@ function StepContent({
         </div>
       )
 
-    case 3: // Floating button
+    case 2: // Floating button
       return (
         <div>
           <h3 className="text-2xl font-bold text-slate-900 mb-1">Floating button</h3>
@@ -368,28 +390,24 @@ function StepContent({
         </div>
       )
 
-    case 4: // First step (same as template - just confirm)
-      return (
-        <div>
-          <h3 className="text-2xl font-bold text-slate-900 mb-1">Confirm first step</h3>
-          <p className="text-slate-500 mb-6">This is the first interaction users see when the popup opens.</p>
-          <div className="p-5 rounded-2xl border-2 border-violet-600 bg-violet-50">
-            <p className="text-sm font-bold text-violet-800 mb-1">
-              {POPUP_TYPES.find((t) => t.type === state.popupType)?.label}
-            </p>
-            <p className="text-sm text-violet-600">
-              {POPUP_TYPES.find((t) => t.type === state.popupType)?.desc}
-            </p>
-          </div>
-          <p className="text-sm text-slate-500 mt-4">Want to change? <button onClick={() => update({ step: 0 })} className="text-violet-600 hover:underline font-medium">Go back to templates</button></p>
-        </div>
-      )
+    case 4: { // Collection
+      const collectionHint =
+        state.popupType === 'micro-commitment'
+          ? 'Phone is the default for Micro Commitment — it pairs well with SMS follow-ups.'
+          : state.popupType === 'none'
+          ? 'Direct signup works best with email — visitors go straight to the capture step.'
+          : null
 
-    case 5: // Collection
       return (
         <div>
           <h3 className="text-2xl font-bold text-slate-900 mb-1">Email & phone collection</h3>
-          <p className="text-slate-500 mb-6">Choose which fields to collect. Single opt-in only.</p>
+          <p className="text-slate-500 mb-6">Choose which fields to collect.</p>
+
+          {collectionHint && (
+            <div className="mb-4 px-4 py-3 bg-violet-50 border border-violet-200 rounded-xl text-xs text-violet-700">
+              {collectionHint}
+            </div>
+          )}
 
           <div className="space-y-4">
             <label className="flex items-center justify-between p-4 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
@@ -428,8 +446,9 @@ function StepContent({
           </div>
         </div>
       )
+    }
 
-    case 6: // Reward
+    case 5: // Reward
       return (
         <div>
           <h3 className="text-2xl font-bold text-slate-900 mb-1">Configure your reward</h3>
@@ -494,7 +513,7 @@ function StepContent({
         </div>
       )
 
-    case 7: // Opt-in type
+    case 6: // Opt-in type
       return (
         <div>
           <h3 className="text-2xl font-bold text-slate-900 mb-1">Opt-in type</h3>
@@ -518,79 +537,103 @@ function StepContent({
         </div>
       )
 
-    case 8: // Triggers
+    case 7: // Triggers & Targeting
+      const activeTrigger = state.triggers[0] ?? null
+      const selectTrigger = (type: 'time-delay' | 'scroll-depth', defaultValue: number) =>
+        update({ triggers: [{ type, value: activeTrigger?.type === type ? activeTrigger.value : defaultValue }] })
+      const updateTriggerValue = (value: number) =>
+        update({ triggers: activeTrigger ? [{ ...activeTrigger, value }] : [] })
+
       return (
         <div>
-          <h3 className="text-2xl font-bold text-slate-900 mb-1">Triggers</h3>
-          <p className="text-slate-500 mb-6">Configure when the popup appears to visitors.</p>
+          <h3 className="text-2xl font-bold text-slate-900 mb-1">Triggers & Targeting</h3>
+          <p className="text-slate-500 mb-6">Configure when and who sees your popup.</p>
 
-          <div className="space-y-4">
-            {/* Time delay */}
-            <div className="p-4 rounded-xl border border-slate-200">
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <p className="font-medium text-slate-800">Time on page</p>
-                  <p className="text-xs text-slate-500">Show popup after X seconds</p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={state.triggers.some((t) => t.type === 'time-delay')}
-                  onChange={(e) => {
-                    const triggers = e.target.checked
-                      ? [...state.triggers.filter((t) => t.type !== 'time-delay'), { type: 'time-delay' as const, value: 5 }]
-                      : state.triggers.filter((t) => t.type !== 'time-delay')
-                    update({ triggers })
-                  }}
-                  className="w-4 h-4 accent-violet-600"
-                />
+          <div className="space-y-6">
+            {/* Triggers */}
+            <div>
+              <h4 className="text-sm font-semibold text-slate-700 mb-3">Trigger</h4>
+              <div className="space-y-3">
+                {([
+                  { type: 'time-delay' as const, label: 'Time on page', desc: 'Show popup after X seconds', defaultValue: 5 },
+                  { type: 'scroll-depth' as const, label: 'Scroll depth', desc: 'Show popup when user scrolls X%', defaultValue: 30 },
+                ]).map(({ type, label, desc, defaultValue }) => {
+                  const isSelected = activeTrigger?.type === type
+                  return (
+                    <div
+                      key={type}
+                      onClick={() => selectTrigger(type, defaultValue)}
+                      className={`p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                        isSelected ? 'border-violet-600 bg-violet-50' : 'border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="font-medium text-slate-800">{label}</p>
+                          <p className="text-xs text-slate-500">{desc}</p>
+                        </div>
+                        <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                          isSelected ? 'border-violet-600' : 'border-slate-300'
+                        }`}>
+                          {isSelected && <div className="w-2 h-2 rounded-full bg-violet-600" />}
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <div className="flex items-center gap-3 mt-3" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="range"
+                            min={type === 'time-delay' ? 1 : 10}
+                            max={type === 'time-delay' ? 60 : 90}
+                            step={type === 'time-delay' ? 1 : 5}
+                            value={activeTrigger.value}
+                            onChange={(e) => updateTriggerValue(Number(e.target.value))}
+                            className="flex-1 accent-violet-600"
+                          />
+                          <span className="text-sm font-mono text-slate-600 w-12 text-right">
+                            {activeTrigger.value}{type === 'time-delay' ? 's' : '%'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
-              {state.triggers.some((t) => t.type === 'time-delay') && (
-                <div className="flex items-center gap-3">
-                  <input
-                    type="range" min={1} max={60}
-                    value={state.triggers.find((t) => t.type === 'time-delay')?.value || 5}
-                    onChange={(e) => update({ triggers: state.triggers.map((t) => t.type === 'time-delay' ? { ...t, value: Number(e.target.value) } : t) })}
-                    className="flex-1 accent-violet-600"
-                  />
-                  <span className="text-sm font-mono text-slate-600 w-16 text-right">
-                    {state.triggers.find((t) => t.type === 'time-delay')?.value || 5}s
-                  </span>
-                </div>
-              )}
             </div>
 
-            {/* Scroll depth */}
-            <div className="p-4 rounded-xl border border-slate-200">
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <p className="font-medium text-slate-800">Scroll depth</p>
-                  <p className="text-xs text-slate-500">Show popup when user scrolls X%</p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={state.triggers.some((t) => t.type === 'scroll-depth')}
-                  onChange={(e) => {
-                    const triggers = e.target.checked
-                      ? [...state.triggers.filter((t) => t.type !== 'scroll-depth'), { type: 'scroll-depth' as const, value: 30 }]
-                      : state.triggers.filter((t) => t.type !== 'scroll-depth')
-                    update({ triggers })
-                  }}
-                  className="w-4 h-4 accent-violet-600"
-                />
+            {/* Targeting */}
+            <div>
+              <h4 className="text-sm font-semibold text-slate-700 mb-1">Targeting</h4>
+              <p className="text-xs text-slate-400 mb-3">Choose which visitors will see this popup.</p>
+              <div className="space-y-3">
+                {([
+                  { value: 'all' as const, label: 'All visitors', desc: 'Show to everyone regardless of visit history' },
+                  { value: 'visited' as const, label: 'Users who visited', desc: 'Show to returning visitors who have been to your site before' },
+                  { value: 'not-visited' as const, label: 'Users who have not visited', desc: 'Show to first-time visitors only' },
+                ]).map(({ value, label, desc }) => {
+                  const isSelected = state.targeting === value
+                  return (
+                    <div
+                      key={value}
+                      onClick={() => update({ targeting: value })}
+                      className={`p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                        isSelected ? 'border-violet-600 bg-violet-50' : 'border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="font-medium text-slate-800">{label}</p>
+                          <p className="text-xs text-slate-500">{desc}</p>
+                        </div>
+                        <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                          isSelected ? 'border-violet-600' : 'border-slate-300'
+                        }`}>
+                          {isSelected && <div className="w-2 h-2 rounded-full bg-violet-600" />}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
-              {state.triggers.some((t) => t.type === 'scroll-depth') && (
-                <div className="flex items-center gap-3">
-                  <input
-                    type="range" min={10} max={90} step={5}
-                    value={state.triggers.find((t) => t.type === 'scroll-depth')?.value || 30}
-                    onChange={(e) => update({ triggers: state.triggers.map((t) => t.type === 'scroll-depth' ? { ...t, value: Number(e.target.value) } : t) })}
-                    className="flex-1 accent-violet-600"
-                  />
-                  <span className="text-sm font-mono text-slate-600 w-16 text-right">
-                    {state.triggers.find((t) => t.type === 'scroll-depth')?.value || 30}%
-                  </span>
-                </div>
-              )}
             </div>
           </div>
         </div>
@@ -599,4 +642,323 @@ function StepContent({
     default:
       return null
   }
+}
+
+// ─── First Step Panel ──────────────────────────────────────────────────────────
+
+function FirstStepPanel({
+  state, update, rewards, newRewardName, setNewRewardName, showNewReward, setShowNewReward, addReward,
+}: {
+  state: WizardState
+  update: (patch: Partial<WizardState>) => void
+  rewards: Reward[]
+  newRewardName: string
+  setNewRewardName: (v: string) => void
+  showNewReward: boolean
+  setShowNewReward: (v: boolean) => void
+  addReward: (reward: Omit<Reward, 'id' | 'createdAt' | 'updatedAt'>) => Reward
+}) {
+  const selectedReward = rewards.find(r => r.id === state.rewardId)
+
+  const selectType = (type: PopupType) => {
+    // Auto-set collection defaults based on type
+    const collectPhone = type === 'micro-commitment'
+    const collectEmail = !collectPhone
+    update({ popupType: type, collectEmail, collectPhone })
+  }
+
+  return (
+    <div>
+      <h3 className="text-2xl font-bold text-slate-900 mb-1">Select a first step</h3>
+      <div className="space-y-2 mt-6">
+        {POPUP_TYPES.map(({ type, label, desc, badge, badgeVariant }) => {
+          const isSelected = state.popupType === type
+          return (
+            <div
+              key={type}
+              className={`rounded-xl border-2 transition-all cursor-pointer ${
+                isSelected ? 'border-slate-800 bg-white' : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+              onClick={() => selectType(type)}
+            >
+              <div className="flex items-center justify-between px-4 py-3">
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-slate-900 text-sm">{label}</span>
+                      {badge && (
+                        <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${
+                          badgeVariant === 'top' ? 'bg-slate-800 text-white' :
+                          badgeVariant === 'warn' ? 'bg-slate-100 text-slate-500' :
+                          'bg-blue-50 text-blue-600'
+                        }`}>{badge}</span>
+                      )}
+                    </div>
+                    {desc && !isSelected && (
+                      <p className="text-xs text-slate-400 mt-0.5">{desc}</p>
+                    )}
+                  </div>
+                </div>
+                {isSelected && (
+                  <div className="w-5 h-5 rounded-full border-2 border-slate-800 flex items-center justify-center shrink-0 ml-3">
+                    <div className="w-2.5 h-2.5 rounded-full bg-slate-800" />
+                  </div>
+                )}
+              </div>
+
+              {/* Expanded config */}
+              {isSelected && (
+                <div className="px-4 pb-4 border-t border-slate-100 mt-1 pt-3 space-y-4">
+                  {type === 'mini-quiz' && (
+                    <MiniQuizConfig state={state} update={update} />
+                  )}
+                  {(type === 'spin-to-win' || type === 'plinko') && (
+                    <SpinPlinkoConfig
+                      type={type}
+                      state={state}
+                      update={update}
+                      rewards={rewards}
+                      newRewardName={newRewardName}
+                      setNewRewardName={setNewRewardName}
+                      showNewReward={showNewReward}
+                      setShowNewReward={setShowNewReward}
+                      addReward={addReward}
+                    />
+                  )}
+                  {(type === 'mystery-box' || type === 'scratch-off' || type === 'micro-commitment' || type === 'none') && (
+                    <p className="text-xs text-slate-400">{desc}</p>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function MiniQuizConfig({ state, update }: { state: WizardState; update: (p: Partial<WizardState>) => void }) {
+  const setQuestion = (q: string) => update({ quizQuestion: q })
+  const setAnswer = (i: number, val: string) => {
+    const next = [...state.quizAnswers]
+    next[i] = val
+    update({ quizAnswers: next })
+  }
+  const removeAnswer = (i: number) => {
+    const next = state.quizAnswers.filter((_, idx) => idx !== i)
+    update({ quizAnswers: next })
+  }
+  const addAnswer = () => update({ quizAnswers: [...state.quizAnswers, ''] })
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <label className="text-xs font-semibold text-slate-700 block mb-1">Question</label>
+        <input
+          className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-slate-400"
+          value={state.quizQuestion}
+          onChange={(e) => setQuestion(e.target.value)}
+        />
+      </div>
+      <div className="space-y-2">
+        {state.quizAnswers.map((ans, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <GripVertical className="w-4 h-4 text-slate-300 shrink-0 cursor-grab" />
+            <span className="text-xs text-slate-400 w-10 shrink-0">Label</span>
+            <input
+              className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-slate-400"
+              value={ans}
+              onChange={(e) => setAnswer(i, e.target.value)}
+            />
+            <button onClick={() => removeAnswer(i)} className="text-slate-300 hover:text-slate-600 shrink-0">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        ))}
+      </div>
+      <button
+        onClick={addAnswer}
+        className="flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 transition-colors"
+      >
+        <Plus className="w-4 h-4" /> Add answer
+      </button>
+    </div>
+  )
+}
+
+function SpinPlinkoConfig({
+  type, state, update, rewards, newRewardName, setNewRewardName, showNewReward, setShowNewReward, addReward,
+}: {
+  type: 'spin-to-win' | 'plinko'
+  state: WizardState
+  update: (p: Partial<WizardState>) => void
+  rewards: Reward[]
+  newRewardName: string
+  setNewRewardName: (v: string) => void
+  showNewReward: boolean
+  setShowNewReward: (v: boolean) => void
+  addReward: (reward: Omit<Reward, 'id' | 'createdAt' | 'updatedAt'>) => Reward
+}) {
+  const isSpin = type === 'spin-to-win'
+  const slices = isSpin ? state.spinSlices : state.plinkoOtherBuckets
+  const setSlices = (v: string[]) => isSpin ? update({ spinSlices: v }) : update({ plinkoOtherBuckets: v })
+
+  const winningLabel = isSpin ? 'Winning slice' : 'Winning bucket'
+  const otherLabel = isSpin ? 'Other slices' : 'Other buckets'
+  const winningDesc = isSpin
+    ? 'Every visitor will receive this reward. The wheel will always land on a slice with the text for this reward.'
+    : 'Every visitor will receive this reward. The ball will always land in a bucket with the text for this reward.'
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="text-sm font-semibold text-slate-800 mb-0.5">{winningLabel}</p>
+        <p className="text-xs text-slate-400 mb-2">{winningDesc}</p>
+        <div className="flex items-center gap-2">
+          <select
+            value={state.rewardId}
+            onChange={(e) => update({ rewardId: e.target.value })}
+            className="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-slate-400 bg-white"
+          >
+            {rewards.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+          <span className="text-xs text-slate-400">or</span>
+          {showNewReward ? (
+            <div className="flex gap-2">
+              <input
+                value={newRewardName}
+                onChange={(e) => setNewRewardName(e.target.value)}
+                placeholder="SAVE20"
+                className="border border-violet-300 rounded-lg px-2 py-1.5 text-xs outline-none focus:ring-2 focus:ring-violet-400 w-24"
+              />
+              <button
+                onClick={() => {
+                  if (newRewardName.trim()) {
+                    const r = addReward({ name: newRewardName.trim(), type: 'percentage', value: 15 })
+                    update({ rewardId: r.id })
+                    setNewRewardName('')
+                    setShowNewReward(false)
+                  }
+                }}
+                className="text-xs font-medium text-violet-700 hover:underline whitespace-nowrap"
+              >
+                Save
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => setShowNewReward(true)}
+              className="flex items-center gap-1 text-xs font-medium px-3 py-2 rounded-lg border border-slate-800 bg-slate-800 text-white hover:bg-slate-700 transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-3 h-3" /> Create a reward
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <p className="text-sm font-semibold text-slate-800 mb-0.5">{otherLabel}</p>
+        <p className="text-xs text-slate-400 mb-2">We recommend choosing potential offers that are less valuable than the reward you're offering.</p>
+        <div className="space-y-2">
+          {slices.map((s, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <span className="text-xs text-slate-400 w-5 shrink-0">{i + 1}.</span>
+              <input
+                className="flex-1 border border-slate-200 rounded-lg px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-slate-400"
+                value={s}
+                onChange={(e) => {
+                  const next = [...slices]
+                  next[i] = e.target.value
+                  setSlices(next)
+                }}
+              />
+              <button
+                onClick={() => setSlices(slices.filter((_, idx) => idx !== i))}
+                className="text-slate-300 hover:text-slate-600 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+          <button
+            onClick={() => setSlices([...slices, ''])}
+            className="flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900"
+          >
+            <Plus className="w-4 h-4" /> Add {isSpin ? 'slice' : 'bucket'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+
+function FloatingButtonPreview({ position, theme }: { position: FloatingButtonPosition; theme: AppTheme }) {
+  const { colors } = theme
+
+  const isWall = position === 'left-wall' || position === 'right-wall'
+  const isBottom = position === 'bottom-left' || position === 'bottom-right'
+  const isRight = position === 'bottom-right' || position === 'right-wall'
+  const isLeft = position === 'bottom-left' || position === 'left-wall'
+
+  return (
+    <div className="relative w-full rounded-xl border border-slate-200 bg-white overflow-hidden" style={{ height: 200 }}>
+      {/* Simulated page content */}
+      <div className="absolute inset-0 p-3 space-y-2 opacity-30 pointer-events-none select-none">
+        <div className="h-2 bg-slate-300 rounded w-3/4" />
+        <div className="h-2 bg-slate-300 rounded w-full" />
+        <div className="h-2 bg-slate-300 rounded w-5/6" />
+        <div className="h-8 bg-slate-200 rounded mt-3" />
+        <div className="h-2 bg-slate-300 rounded w-2/3 mt-2" />
+        <div className="h-2 bg-slate-300 rounded w-full" />
+      </div>
+
+      {position !== 'none' && (
+        <>
+          {/* Bottom left / Bottom right */}
+          {isBottom && (
+            <div
+              className="absolute bottom-3 flex items-center gap-1 px-3 py-1.5 rounded-full shadow-md text-[10px] font-semibold cursor-pointer select-none"
+              style={{
+                background: colors.accent,
+                color: colors.accentForeground,
+                left: isLeft ? 10 : undefined,
+                right: isRight ? 10 : undefined,
+              }}
+            >
+              <span>Get 10% off</span>
+              <span className="opacity-60 text-[8px]">✕</span>
+            </div>
+          )}
+
+          {/* Left wall / Right wall */}
+          {isWall && (
+            <div
+              className="absolute top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 py-2 px-1.5 shadow-md cursor-pointer select-none"
+              style={{
+                background: colors.accent,
+                color: colors.accentForeground,
+                left: isLeft ? 0 : undefined,
+                right: isRight ? 0 : undefined,
+                borderRadius: isLeft ? '0 6px 6px 0' : '6px 0 0 6px',
+                writingMode: 'vertical-rl',
+                textOrientation: 'mixed',
+              }}
+            >
+              <span className="text-[8px] opacity-60 font-bold" style={{ transform: isLeft ? 'rotate(180deg)' : 'none' }}>✕</span>
+              <span className="text-[9px] font-semibold" style={{ transform: isLeft ? 'rotate(180deg)' : 'none' }}>Get 10% off</span>
+            </div>
+          )}
+        </>
+      )}
+
+      {position === 'none' && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <p className="text-[11px] text-slate-400">No button shown</p>
+        </div>
+      )}
+    </div>
+  )
 }

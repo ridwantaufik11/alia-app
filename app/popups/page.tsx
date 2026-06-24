@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Search, Eye, Trash2, Archive, MoreHorizontal } from 'lucide-react'
 import { useStore } from '@/lib/store'
 import { PopupPreview } from '@/components/popup-preview'
@@ -15,10 +16,12 @@ const POPUP_TYPE_LABELS: Record<PopupType, string> = {
   'plinko': 'Plinko',
   'micro-commitment': 'Micro Commitment',
   'none': 'Direct Signup',
+  'blank': 'Unbuilt',
 }
 
 export default function PopupsPage() {
   const { popups, rewards, deletePopup, theme } = useStore()
+  const router = useRouter()
   const [search, setSearch] = useState('')
   const [hideArchived, setHideArchived] = useState(false)
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
@@ -64,7 +67,11 @@ export default function PopupsPage() {
         {filtered.map((popup) => {
           const reward = getReward(popup.rewardId)
           return (
-            <div key={popup.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden hover:border-slate-300 hover:shadow-sm transition-all">
+            <div
+              key={popup.id}
+              className="bg-white border border-slate-200 rounded-2xl overflow-hidden hover:border-slate-300 hover:shadow-sm transition-all cursor-pointer"
+              onClick={() => router.push(`/popups/${popup.id}`)}
+            >
               {/* Preview */}
               <div className="bg-slate-50 h-48 flex items-center justify-center relative overflow-hidden">
                 <div style={{ transform: 'scale(0.48)', transformOrigin: 'center' }}>
@@ -95,7 +102,7 @@ export default function PopupsPage() {
                     <p className="font-semibold text-slate-900 text-sm truncate">{popup.name}</p>
                     <p className="text-xs text-slate-500 mt-0.5">{POPUP_TYPE_LABELS[popup.type]}</p>
                   </div>
-                  <div className="relative shrink-0">
+                  <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
                     <button
                       onClick={() => setOpenMenuId(openMenuId === popup.id ? null : popup.id)}
                       className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400"

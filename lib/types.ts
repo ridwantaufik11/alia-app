@@ -6,6 +6,7 @@ export type PopupType =
   | 'plinko'
   | 'micro-commitment'
   | 'none'
+  | 'blank'
 
 export type FloatingButtonPosition = 'bottom-left' | 'bottom-right' | 'left-wall' | 'right-wall' | 'none'
 
@@ -68,6 +69,7 @@ export interface Campaign {
   enabled: boolean
   targetingRuleId: string
   popupId?: string
+  variantPopupIds: string[]
   status: 'live' | 'draft' | 'never-published'
   createdAt: string
   updatedAt: string
@@ -117,4 +119,10 @@ export interface WizardState {
   rewardId: string
   optInType: 'single'
   triggers: Trigger[]
+  targeting: 'all' | 'visited' | 'not-visited'
+  // first-step type-specific config
+  quizQuestion: string
+  quizAnswers: string[]
+  spinSlices: string[]
+  plinkoOtherBuckets: string[]
 }

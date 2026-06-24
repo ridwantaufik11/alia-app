@@ -5,7 +5,6 @@ import { usePathname } from 'next/navigation'
 import {
   Megaphone,
   Palette,
-  Target,
   Layers,
   Gift,
   FlaskConical,
@@ -20,7 +19,6 @@ import { cn } from '@/lib/utils'
 const campaignSubNav = [
   { href: '/', label: 'Campaigns', icon: Megaphone },
   { href: '/theme', label: 'Theme', icon: Palette },
-  { href: '/targeting-rules', label: 'Targeting Rules', icon: Target },
   { href: '/popups', label: 'Popups', icon: Layers },
   { href: '/rewards', label: 'Rewards', icon: Gift },
 ]

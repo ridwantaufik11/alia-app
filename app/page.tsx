@@ -3,14 +3,15 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import {
-  Plus, MoreHorizontal, ToggleLeft, ToggleRight, Eye,
-  Palette, Target, Layers, Gift,
+  Plus, MoreHorizontal, ToggleLeft, ToggleRight, ExternalLink,
   FlaskConical, BarChart3, ChevronDown, ChevronUp, Trash2, Copy,
+  Zap, X, AlertCircle, Info, Calendar, ListOrdered, PenLine, Check,
+  Play,
 } from 'lucide-react'
 import { useStore } from '@/lib/store'
 import { CampaignWizard } from '@/components/campaign-wizard'
 import { cn, formatDate } from '@/lib/utils'
-import type { PopupType } from '@/lib/types'
+import type { Campaign, Popup, Reward, ABTest, PopupType } from '@/lib/types'
 
 const POPUP_TYPE_LABELS: Record<PopupType, string> = {
   'mini-quiz': 'Mini Quiz',
@@ -20,6 +21,7 @@ const POPUP_TYPE_LABELS: Record<PopupType, string> = {
   'plinko': 'Plinko',
   'micro-commitment': 'Micro Commitment',
   'none': 'Direct Signup',
+  'blank': 'Unbuilt',
 }
 
 const POPUP_TYPE_EMOJI: Record<PopupType, string> = {
@@ -30,25 +32,49 @@ const POPUP_TYPE_EMOJI: Record<PopupType, string> = {
   'plinko': '📌',
   'micro-commitment': '💬',
   'none': '📧',
+  'blank': '',
 }
 
-const NAV_CARDS = [
-  { href: '/theme', icon: Palette, label: 'Theme', desc: 'Edit your brand theme', color: 'bg-violet-100 text-violet-600' },
-  { href: '/targeting-rules', icon: Target, label: 'Targeting Rules', desc: 'Define reusable targeting', color: 'bg-blue-100 text-blue-600' },
-  { href: '/popups', icon: Layers, label: 'Popups', desc: 'View all your popups', color: 'bg-emerald-100 text-emerald-600' },
-  { href: '/rewards', icon: Gift, label: 'Rewards', desc: 'Manage discount rewards', color: 'bg-amber-100 text-amber-600' },
-  { href: '/ab-tests', icon: FlaskConical, label: 'A/B Tests', desc: 'Test popup variants', color: 'bg-pink-100 text-pink-600' },
-]
+function formatTime(iso: string) {
+  return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+}
 
 export default function CampaignsPage() {
-  const { campaigns, popups, rewards, targetingRules, toggleCampaign, deleteCampaign } = useStore()
+  const {
+    campaigns, popups, rewards, targetingRules, theme,
+    toggleCampaign, deleteCampaign,
+    clonePopupAsVariant, addBlankVariantToCampaign, removeVariantFromCampaign,
+    addABTest,
+  } = useStore()
+
   const [showWizard, setShowWizard] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [openMenuId, setOpenMenuId] = useState<string | null>(null)
+  const [draftsExpandedIds, setDraftsExpandedIds] = useState<Set<string>>(new Set(['c1']))
+  const [addVariantMenuId, setAddVariantMenuId] = useState<string | null>(null)
+  const [variantMenuId, setVariantMenuId] = useState<string | null>(null) // per-variant ... menu
+  const [abTestCampaignId, setAbTestCampaignId] = useState<string | null>(null)
+  const [abTestSmartMode, setAbTestSmartMode] = useState(false)
 
   const getPopup = (id?: string) => popups.find((p) => p.id === id)
   const getReward = (id?: string) => rewards.find((r) => r.id === id)
   const getRule = (id: string) => targetingRules.find((r) => r.id === id)
+  const getVariantPopups = (campaign: Campaign) =>
+    campaign.variantPopupIds.map((id) => popups.find((p) => p.id === id)).filter(Boolean) as Popup[]
+
+  const toggleDraftsExpanded = (campaignId: string) => {
+    setDraftsExpandedIds((prev) => {
+      const next = new Set(prev)
+      next.has(campaignId) ? next.delete(campaignId) : next.add(campaignId)
+      return next
+    })
+  }
+
+  const openABTest = (campaignId: string, smart = false) => {
+    setAbTestCampaignId(campaignId)
+    setAbTestSmartMode(smart)
+    setAddVariantMenuId(null)
+  }
 
   return (
     <div className="p-8 max-w-5xl mx-auto">
@@ -66,27 +92,12 @@ export default function CampaignsPage() {
         </button>
       </div>
 
-      {/* Nav cards */}
-      <div className="grid grid-cols-5 gap-3 mb-8">
-        {NAV_CARDS.map(({ href, icon: Icon, label, desc, color }) => (
-          <Link key={href} href={href}
-            className="bg-white border border-slate-200 rounded-2xl p-4 hover:border-violet-300 hover:shadow-sm transition-all group">
-            <div className={cn('w-9 h-9 rounded-xl flex items-center justify-center mb-3', color)}>
-              <Icon className="w-4 h-4" />
-            </div>
-            <p className="font-semibold text-slate-900 text-sm">{label}</p>
-            <p className="text-xs text-slate-400 mt-0.5 leading-tight">{desc}</p>
-          </Link>
-        ))}
-      </div>
-
       {/* Campaign list */}
       <div className="space-y-3">
         {campaigns.length === 0 ? (
           <div className="text-center py-16 bg-white rounded-2xl border border-slate-200">
             <p className="text-slate-400 text-lg mb-3">No campaigns yet</p>
-            <button onClick={() => setShowWizard(true)}
-              className="text-violet-600 font-medium hover:underline">
+            <button onClick={() => setShowWizard(true)} className="text-violet-600 font-medium hover:underline">
               Create your first campaign →
             </button>
           </div>
@@ -96,19 +107,23 @@ export default function CampaignsPage() {
             const reward = getReward(popup?.rewardId)
             const rule = getRule(campaign.targetingRuleId)
             const isExpanded = expandedId === campaign.id
+            const variantPopups = getVariantPopups(campaign)
+            const isDraftsExpanded = draftsExpandedIds.has(campaign.id)
+            const hasVariants = variantPopups.length > 0
 
             return (
               <div key={campaign.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden hover:border-slate-300 transition-colors">
-                {/* Campaign header */}
-                <div className="flex items-center gap-4 px-5 py-4">
-                  {/* Toggle */}
-                  <button onClick={() => toggleCampaign(campaign.id)} className="shrink-0">
+                {/* Campaign header row */}
+                <div
+                  className="flex items-center gap-4 px-5 py-4 cursor-pointer select-none"
+                  onClick={() => setExpandedId(isExpanded ? null : campaign.id)}
+                >
+                  <button onClick={(e) => { e.stopPropagation(); toggleCampaign(campaign.id) }} className="shrink-0">
                     {campaign.enabled
                       ? <ToggleRight className="w-8 h-8 text-violet-600" />
                       : <ToggleLeft className="w-8 h-8 text-slate-300" />}
                   </button>
 
-                  {/* Info */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <h3 className="font-semibold text-slate-900 truncate">{campaign.name}</h3>
@@ -125,16 +140,27 @@ export default function CampaignsPage() {
                     </p>
                   </div>
 
-                  {/* Right actions */}
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Link href="/ab-tests" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50">
-                      <FlaskConical className="w-3.5 h-3.5" /> A/B Test
-                    </Link>
+                  <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    {hasVariants ? (
+                      <button
+                        onClick={() => { setExpandedId(campaign.id); openABTest(campaign.id, false) }}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        <FlaskConical className="w-3.5 h-3.5" /> A/B Test
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => setExpandedId(campaign.id)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-400 hover:bg-slate-50 hover:text-slate-600"
+                        title="Add variant popups to start A/B testing"
+                      >
+                        <FlaskConical className="w-3.5 h-3.5" /> A/B Test
+                      </button>
+                    )}
                     <Link href="/reports" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50">
                       <BarChart3 className="w-3.5 h-3.5" /> Analytics
                     </Link>
 
-                    {/* More menu */}
                     <div className="relative">
                       <button
                         onClick={() => setOpenMenuId(openMenuId === campaign.id ? null : campaign.id)}
@@ -149,63 +175,230 @@ export default function CampaignsPage() {
                           </button>
                           <button
                             onClick={() => { deleteCampaign(campaign.id); setOpenMenuId(null) }}
-                            className="flex items-center gap-2 w-full px-4 py-2 text-sm text-red-600 hover:bg-red-50">
+                            className="flex items-center gap-2 w-full px-4 py-2 text-sm text-red-600 hover:bg-red-50"
+                          >
                             <Trash2 className="w-3.5 h-3.5" /> Delete
                           </button>
                         </div>
                       )}
                     </div>
 
-                    <button onClick={() => setExpandedId(isExpanded ? null : campaign.id)}
-                      className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400">
+                    <div className="p-1.5 rounded-lg text-slate-400 pointer-events-none" onClick={(e) => { e.stopPropagation() }}>
                       {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                    </button>
+                    </div>
                   </div>
                 </div>
 
-                {/* Expanded popup info */}
+                {/* Expanded view */}
                 {isExpanded && (
-                  <div className="border-t border-slate-100 px-5 py-4 bg-slate-50">
-                    {popup ? (
-                      <div className="flex items-center gap-4">
-                        <div className="w-14 h-14 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-2xl shrink-0">
-                          {POPUP_TYPE_EMOJI[popup.type]}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium text-slate-900 text-sm">{popup.name}</p>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            {POPUP_TYPE_LABELS[popup.type]} · Updated {formatDate(popup.updatedAt)}
+                  <div className="border-t border-slate-100">
+                    {/* Active popup section */}
+                    <div className="px-5 pt-4 pb-3 bg-white">
+                      <div className="flex items-center justify-between mb-3">
+                        <div>
+                          <p className="text-sm font-semibold text-slate-700">Active popup</p>
+                          <p className="text-xs text-slate-400">
+                            {campaign.status === 'live' ? 'This popup is currently live on your store' : 'Publish campaign to make the popup live'}
                           </p>
-                          <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                            {reward && (
-                              <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-medium">
-                                🎟 {reward.name}
-                              </span>
-                            )}
-                            <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', {
-                              'bg-emerald-100 text-emerald-700': popup.status === 'published',
-                              'bg-slate-100 text-slate-500': popup.status === 'draft',
-                              'bg-red-100 text-red-600': popup.status === 'archived',
-                            })}>
-                              {popup.status}
-                            </span>
-                            {popup.collectEmail && <span className="text-xs bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full font-medium">Email</span>}
-                            {popup.collectPhone && <span className="text-xs bg-indigo-100 text-indigo-600 px-2 py-0.5 rounded-full font-medium">SMS</span>}
+                        </div>
+                        <button className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-700 transition-colors">
+                          <ListOrdered className="w-3.5 h-3.5" /> View past tests
+                        </button>
+                      </div>
+
+                      {popup ? (
+                        <div className="flex items-center gap-4 p-3 border border-slate-200 rounded-xl bg-slate-50/50">
+                          <div className="w-14 h-14 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-2xl shrink-0">
+                            {POPUP_TYPE_EMOJI[popup.type]}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2">
+                              <p className="font-medium text-slate-900 text-sm">{popup.name}</p>
+                            </div>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              {POPUP_TYPE_LABELS[popup.type]} · Edited at {formatTime(popup.updatedAt)}
+                            </p>
+                            <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                              {reward && (
+                                <span className="text-xs bg-slate-800 text-white px-2 py-0.5 rounded-full font-medium flex items-center gap-1">
+                                  ⚙ {reward.name}
+                                </span>
+                              )}
+                              {popup.collectEmail && <span className="text-xs bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full font-medium">Email</span>}
+                              {popup.collectPhone && <span className="text-xs bg-indigo-100 text-indigo-600 px-2 py-0.5 rounded-full font-medium">SMS</span>}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Link
+                              href={`/popups/${popup.id}`}
+                              className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-white transition-colors"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" /> Edit Popup
+                            </Link>
+                            <button className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-white transition-colors">
+                              <MoreHorizontal className="w-4 h-4" />
+                            </button>
                           </div>
                         </div>
-                        <button className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-white transition-colors">
-                          <Eye className="w-3.5 h-3.5" /> Preview
+                      ) : (
+                        <div className="text-center py-6 border border-dashed border-slate-300 rounded-xl">
+                          <p className="text-sm text-slate-400 mb-2">No popup created yet</p>
+                          <button onClick={() => setShowWizard(true)} className="text-xs text-violet-600 font-medium hover:underline">
+                            Click to start building →
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Drafts / Variants section */}
+                    <div className="border-t border-slate-100 px-5 py-4 bg-slate-50">
+                      <div className="flex items-start justify-between mb-3 gap-4">
+                        <button
+                          onClick={() => toggleDraftsExpanded(campaign.id)}
+                          className="flex items-start gap-1.5 text-left"
+                        >
+                          <div className="mt-0.5">
+                            {isDraftsExpanded ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+                          </div>
+                          <div>
+                            <p className="text-sm font-semibold text-slate-700">Drafts ({variantPopups.length})</p>
+                            <p className="text-xs text-slate-400 mt-0.5">
+                              {hasVariants ? 'Draft new variants here. Click "Start new A/B test" when ready.' : 'Add variant popups to run an A/B test.'}
+                            </p>
+                          </div>
                         </button>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {/* Add test variant dropdown */}
+                          <div className="relative">
+                            <button
+                              onClick={() => setAddVariantMenuId(addVariantMenuId === campaign.id ? null : campaign.id)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50"
+                            >
+                              <Plus className="w-3.5 h-3.5" /> Add test variant
+                              <ChevronDown className="w-3 h-3 ml-0.5" />
+                            </button>
+                            {addVariantMenuId === campaign.id && (
+                              <div className="absolute right-0 top-9 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 w-48">
+                                <button
+                                  onClick={() => { clonePopupAsVariant(campaign.id); setAddVariantMenuId(null) }}
+                                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
+                                >
+                                  <Copy className="w-3.5 h-3.5 text-slate-400" /> Clone active popup
+                                </button>
+                                <button
+                                  onClick={() => { addBlankVariantToCampaign(campaign.id); setAddVariantMenuId(null) }}
+                                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
+                                >
+                                  <PenLine className="w-3.5 h-3.5 text-slate-400" /> Create from scratch
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {hasVariants && (
+                            <button
+                              onClick={() => openABTest(campaign.id, false)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50"
+                            >
+                              <Play className="w-3.5 h-3.5" /> Start new A/B test
+                            </button>
+                          )}
+
+                          <button
+                            onClick={() => openABTest(campaign.id, true)}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 text-white text-xs font-medium hover:bg-violet-700 transition-colors"
+                          >
+                            <Zap className="w-3.5 h-3.5" /> Create Smart Test
+                          </button>
+                        </div>
                       </div>
-                    ) : (
-                      <div className="text-center py-4">
-                        <p className="text-sm text-slate-400 mb-2">No popup created yet</p>
-                        <button onClick={() => setShowWizard(true)}
-                          className="text-xs text-violet-600 font-medium hover:underline">
-                          Click to start building →
-                        </button>
-                      </div>
-                    )}
+
+                      {/* Variant cards */}
+                      {isDraftsExpanded && (
+                        <div className="space-y-2">
+                          {variantPopups.length === 0 ? (
+                            <div className="text-center py-8 border border-dashed border-slate-300 rounded-xl">
+                              <p className="text-sm text-slate-400 mb-1">No variants yet</p>
+                              <p className="text-xs text-slate-400">Clone the active popup or create from scratch to add a variant.</p>
+                            </div>
+                          ) : (
+                            variantPopups.map((vPopup) => {
+                              const vReward = getReward(vPopup.rewardId)
+                              const isBlank = vPopup.type === 'blank'
+                              return (
+                                <div
+                                  key={vPopup.id}
+                                  className="flex items-center gap-4 p-3 bg-white rounded-xl border border-slate-200"
+                                >
+                                  {isBlank ? (
+                                    <div className="w-14 h-14 rounded-xl bg-slate-100 border border-slate-200 flex flex-col items-center justify-center gap-0.5 shrink-0">
+                                      <PenLine className="w-4 h-4 text-slate-400" />
+                                      <span className="text-[9px] text-slate-400 font-medium leading-tight text-center">START<br />BUILDING</span>
+                                    </div>
+                                  ) : (
+                                    <div className="w-14 h-14 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center text-2xl shrink-0">
+                                      {POPUP_TYPE_EMOJI[vPopup.type]}
+                                    </div>
+                                  )}
+
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <p className="font-medium text-slate-900 text-sm">{vPopup.name}</p>
+                                      {!isBlank && (
+                                        <span className="text-xs text-emerald-600 flex items-center gap-0.5 font-medium">
+                                          <Check className="w-3 h-3" /> Ready
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                      {isBlank ? 'Click to start building' : `Edited at ${formatTime(vPopup.updatedAt)}`}
+                                    </p>
+                                    {vReward && (
+                                      <span className="inline-flex items-center mt-1.5 text-xs bg-slate-800 text-white px-2 py-0.5 rounded-full font-medium gap-1">
+                                        ⚙ {vReward.name}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    {!isBlank && (
+                                      <Link
+                                        href={`/popups/${vPopup.id}`}
+                                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+                                      >
+                                        <ExternalLink className="w-3.5 h-3.5" /> Preview
+                                      </Link>
+                                    )}
+                                    <div className="relative">
+                                      <button
+                                        onClick={() => setVariantMenuId(variantMenuId === vPopup.id ? null : vPopup.id)}
+                                        className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition-colors"
+                                      >
+                                        <MoreHorizontal className="w-4 h-4" />
+                                      </button>
+                                      {variantMenuId === vPopup.id && (
+                                        <div className="absolute right-0 top-9 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 w-44">
+                                          <button className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50">
+                                            <Copy className="w-3.5 h-3.5 text-slate-400" /> Duplicate
+                                          </button>
+                                          <button
+                                            onClick={() => { removeVariantFromCampaign(campaign.id, vPopup.id); setVariantMenuId(null) }}
+                                            className="flex items-center gap-2 w-full px-4 py-2.5 text-sm text-red-600 hover:bg-red-50"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" /> Remove variant
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              )
+                            })
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -221,9 +414,290 @@ export default function CampaignsPage() {
         />
       )}
 
-      {openMenuId && (
-        <div className="fixed inset-0 z-[5]" onClick={() => setOpenMenuId(null)} />
+      {abTestCampaignId && (() => {
+        const campaign = campaigns.find((c) => c.id === abTestCampaignId)
+        if (!campaign) return null
+        const mainPopup = getPopup(campaign.popupId)
+        const variantPopups = getVariantPopups(campaign)
+        return (
+          <StartABTestModal
+            campaign={campaign}
+            mainPopup={mainPopup}
+            variantPopups={variantPopups}
+            rewards={rewards}
+            smartMode={abTestSmartMode}
+            onClose={() => setAbTestCampaignId(null)}
+            onStart={(test) => {
+              addABTest(test)
+              setAbTestCampaignId(null)
+            }}
+          />
+        )
+      })()}
+
+      {/* Backdrop for any open menus */}
+      {(openMenuId || addVariantMenuId || variantMenuId) && (
+        <div
+          className="fixed inset-0 z-[5]"
+          onClick={() => { setOpenMenuId(null); setAddVariantMenuId(null); setVariantMenuId(null) }}
+        />
       )}
+    </div>
+  )
+}
+
+function StartABTestModal({
+  campaign, mainPopup, variantPopups, rewards, smartMode, onClose, onStart,
+}: {
+  campaign: Campaign
+  mainPopup?: Popup
+  variantPopups: Popup[]
+  rewards: Reward[]
+  smartMode: boolean
+  onClose: () => void
+  onStart: (test: Omit<ABTest, 'id'>) => void
+}) {
+  const allPopups = [
+    ...(mainPopup ? [mainPopup] : []),
+    ...variantPopups.filter((p) => p.type !== 'blank'),
+  ]
+
+  const equalPct = allPopups.length > 0 ? Math.floor(100 / allPopups.length) : 0
+  const remainder = 100 - equalPct * allPopups.length
+
+  const [title, setTitle] = useState('')
+  const [controlPopupId, setControlPopupId] = useState(mainPopup?.id || allPopups[0]?.id || '')
+  const [equalSplit, setEqualSplit] = useState(true)
+  const [weights, setWeights] = useState<Record<string, number>>(
+    Object.fromEntries(allPopups.map((p, i) => [p.id, equalPct + (i === 0 ? remainder : 0)]))
+  )
+  const [duration, setDuration] = useState(14)
+  const [aiEnabled, setAiEnabled] = useState(smartMode)
+
+  const totalWeight = Object.values(weights).reduce((s, w) => s + w, 0)
+
+  const applyEqualSplit = () => {
+    setWeights(Object.fromEntries(allPopups.map((p, i) => [p.id, equalPct + (i === 0 ? remainder : 0)])))
+  }
+
+  const toggleEqualSplit = (on: boolean) => {
+    setEqualSplit(on)
+    if (on) applyEqualSplit()
+  }
+
+  const updateWeight = (popupId: string, val: number) => {
+    setWeights((prev) => ({ ...prev, [popupId]: isNaN(val) ? 0 : val }))
+  }
+
+  const handleStart = (schedule = false) => {
+    if (!title.trim() || totalWeight !== 100 || allPopups.length < 2) return
+    onStart({
+      name: title,
+      campaignId: campaign.id,
+      variants: allPopups.map((p) => ({
+        popupId: p.id,
+        popupName: p.name,
+        percentage: weights[p.id] ?? 0,
+        visitors: 0,
+        optins: 0,
+        conversions: 0,
+        revenue: 0,
+      })),
+      aiEnabled,
+      durationDays: duration,
+      status: schedule ? 'paused' : 'running',
+      startDate: new Date().toISOString(),
+    })
+  }
+
+  const canSubmit = title.trim().length > 0 && totalWeight === 100 && allPopups.length >= 2
+
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
+        {/* Modal header */}
+        <div className="flex items-center justify-between px-8 py-6 border-b border-slate-100">
+          <h2 className="text-xl font-bold text-slate-900">New A/B test</h2>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="px-8 py-6 space-y-7">
+          <p className="text-sm text-slate-600">
+            This will create a new A/B test with <strong>{allPopups.length} popups</strong>.
+          </p>
+
+          {allPopups.length < 2 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+              <AlertCircle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+              <p className="text-sm text-amber-700">
+                You need at least 2 built popups (the active popup + at least one non-blank variant) to start an A/B test.
+              </p>
+            </div>
+          )}
+
+          {/* Title */}
+          <div className="grid grid-cols-3 gap-6 items-start">
+            <div>
+              <p className="text-sm font-semibold text-slate-800">Title</p>
+              <p className="text-xs text-slate-500 mt-1">Pick a descriptive title for your A/B test</p>
+            </div>
+            <div className="col-span-2">
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Enter a title"
+                className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-violet-500 placeholder:text-slate-300"
+              />
+            </div>
+          </div>
+
+          {/* Control */}
+          <div className="grid grid-cols-3 gap-6 items-start">
+            <div>
+              <p className="text-sm font-semibold text-slate-800">Control</p>
+              <p className="text-xs text-slate-500 mt-1">All variants will be compared to this popup</p>
+            </div>
+            <div className="col-span-2">
+              <select
+                value={controlPopupId}
+                onChange={(e) => setControlPopupId(e.target.value)}
+                className="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-violet-500 bg-white"
+              >
+                {allPopups.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {/* Traffic weight */}
+          <div className="grid grid-cols-3 gap-6 items-start">
+            <div>
+              <p className="text-sm font-semibold text-slate-800">Traffic weight</p>
+              <p className="text-xs text-slate-500 mt-1">How much traffic each popup will receive</p>
+            </div>
+            <div className="col-span-2">
+              <div className="flex items-center justify-between mb-3">
+                {totalWeight !== 100 && (
+                  <p className="text-xs text-red-500 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Traffic must add up to 100% (currently {totalWeight}%)
+                  </p>
+                )}
+                <div className="ml-auto flex items-center gap-2.5">
+                  <span className="text-sm text-slate-600">Equal traffic split:</span>
+                  <button
+                    onClick={() => toggleEqualSplit(!equalSplit)}
+                    className={cn(
+                      'relative w-10 h-6 rounded-full transition-colors duration-200',
+                      equalSplit ? 'bg-slate-800' : 'bg-slate-200'
+                    )}
+                  >
+                    <span className={cn(
+                      'absolute top-1 left-1 w-4 h-4 bg-white rounded-full shadow transition-transform duration-200',
+                      equalSplit ? 'translate-x-4' : 'translate-x-0'
+                    )} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                {allPopups.map((p) => (
+                  <div key={p.id} className="flex items-center gap-3 py-2">
+                    <span className="flex-1 text-sm text-slate-700 truncate">{p.name}</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={weights[p.id] ?? 0}
+                        onChange={(e) => { setEqualSplit(false); updateWeight(p.id, Number(e.target.value)) }}
+                        className="w-16 border border-slate-200 rounded-lg px-2 py-1.5 text-sm text-center outline-none focus:ring-2 focus:ring-violet-500"
+                      />
+                      <span className="text-sm text-slate-500">%</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Duration */}
+          <div className="grid grid-cols-3 gap-6 items-start">
+            <div>
+              <p className="text-sm font-semibold text-slate-800">Duration</p>
+              <p className="text-xs text-slate-500 mt-1">How long to run the A/B test</p>
+            </div>
+            <div className="col-span-2">
+              <div className="flex items-center gap-4">
+                <input
+                  type="range"
+                  min={3}
+                  max={60}
+                  step={1}
+                  value={duration}
+                  onChange={(e) => setDuration(Number(e.target.value))}
+                  className="flex-1 accent-violet-600"
+                />
+                <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg px-3 py-1.5 min-w-[80px] justify-center">
+                  <span className="text-sm font-semibold text-slate-900">{duration}</span>
+                  <span className="text-sm text-slate-500">days</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* AI Smart allocation */}
+          <label className="flex items-start gap-3 p-4 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50 transition-colors">
+            <input
+              type="checkbox"
+              checked={aiEnabled}
+              onChange={(e) => setAiEnabled(e.target.checked)}
+              className="w-4 h-4 accent-violet-600 mt-0.5 shrink-0"
+            />
+            <div>
+              <div className="flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-amber-500" />
+                <p className="text-sm font-medium text-slate-800">AI Smart Allocation</p>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                AI continuously shifts more traffic to better-performing variants as results come in.
+              </p>
+            </div>
+          </label>
+
+          {/* Winner disclaimer */}
+          <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 flex items-start gap-3">
+            <Info className="w-4 h-4 text-blue-500 mt-0.5 shrink-0" />
+            <p className="text-sm text-blue-700 leading-relaxed">
+              After <strong>{duration} days</strong>, the test ends and the best-performing variant automatically
+              becomes the active popup for <strong>{campaign.name}</strong>.
+              You can also end the test early and pick a winner manually at any time.
+            </p>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-end gap-3 px-8 py-5 border-t border-slate-100">
+          <button onClick={onClose} className="px-5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 font-medium hover:bg-slate-50 transition-colors">
+            Cancel
+          </button>
+          <button
+            onClick={() => handleStart(true)}
+            disabled={!canSubmit}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 font-medium hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            <Calendar className="w-4 h-4" /> Create and schedule
+          </button>
+          <button
+            onClick={() => handleStart(false)}
+            disabled={!canSubmit}
+            className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            Create and publish
+          </button>
+        </div>
+      </div>
     </div>
   )
 }
