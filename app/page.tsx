@@ -5,7 +5,7 @@ import Link from 'next/link'
 import {
   Plus, MoreHorizontal, ToggleLeft, ToggleRight, ExternalLink,
   FlaskConical, BarChart3, ChevronDown, ChevronUp, Trash2, Copy,
-  Zap, X, AlertCircle, Info, Calendar, ListOrdered, PenLine, Check,
+  Zap, X, AlertCircle, Info, ListOrdered, PenLine, Check,
   Settings2, OctagonX,
 } from 'lucide-react'
 import { useStore } from '@/lib/store'
@@ -42,7 +42,7 @@ function formatTime(iso: string) {
 export default function CampaignsPage() {
   const {
     campaigns, popups, rewards, targetingRules, abTests,
-    toggleCampaign, deleteCampaign,
+    toggleCampaign, deleteCampaign, updateCampaign,
     clonePopupAsVariant, addBlankVariantToCampaign, removeVariantFromCampaign,
     addABTest, updateABTest,
   } = useStore()
@@ -118,7 +118,7 @@ export default function CampaignsPage() {
             const testIsRunning = !!activeTest
 
             return (
-              <div key={campaign.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden hover:border-slate-300 transition-colors">
+              <div key={campaign.id} className="bg-white border border-slate-200 rounded-2xl hover:border-slate-300 transition-colors">
                 {/* Campaign header row */}
                 <div
                   className="flex items-center gap-4 px-5 py-4 cursor-pointer select-none"
@@ -153,22 +153,6 @@ export default function CampaignsPage() {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      onClick={() => {
-                        setExpandedId(campaign.id)
-                        if (hasVariants && !testIsRunning) setAbTestCampaignId(campaign.id)
-                      }}
-                      className={cn(
-                        'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors',
-                        hasVariants && !testIsRunning
-                          ? 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                          : 'border-slate-200 text-slate-300 cursor-default'
-                      )}
-                      disabled={testIsRunning}
-                      title={!hasVariants ? 'Add variant popups to start A/B testing' : testIsRunning ? 'A/B test is running' : undefined}
-                    >
-                      <FlaskConical className="w-3.5 h-3.5" /> A/B Test
-                    </button>
                     <Link href="/reports" className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50">
                       <BarChart3 className="w-3.5 h-3.5" /> Analytics
                     </Link>
@@ -479,6 +463,7 @@ export default function CampaignsPage() {
               addABTest(test)
               setAbTestCampaignId(null)
             }}
+            onActivate={() => updateCampaign(campaign.id, { enabled: true, status: 'live' })}
           />
         )
       })()}
@@ -532,13 +517,14 @@ export default function CampaignsPage() {
 }
 
 function StartABTestModal({
-  campaign, mainPopup, variantPopups, onClose, onStart,
+  campaign, mainPopup, variantPopups, onClose, onStart, onActivate,
 }: {
   campaign: Campaign
   mainPopup?: Popup
   variantPopups: Popup[]
   onClose: () => void
   onStart: (test: Omit<ABTest, 'id'>) => void
+  onActivate: () => void
 }) {
   const allPopups = [
     ...(mainPopup ? [mainPopup] : []),
@@ -556,6 +542,7 @@ function StartABTestModal({
   )
   const [duration, setDuration] = useState(14)
   const [aiEnabled, setAiEnabled] = useState(false)
+  const [showActivationConfirm, setShowActivationConfirm] = useState(false)
 
   const totalWeight = Object.values(weights).reduce((s, w) => s + w, 0)
 
@@ -572,8 +559,7 @@ function StartABTestModal({
     setWeights((prev) => ({ ...prev, [popupId]: isNaN(val) ? 0 : val }))
   }
 
-  const handleStart = (schedule = false) => {
-    if (!title.trim() || totalWeight !== 100 || allPopups.length < 2) return
+  const submitTest = () => {
     onStart({
       name: title,
       campaignId: campaign.id,
@@ -588,9 +574,18 @@ function StartABTestModal({
       })),
       aiEnabled,
       durationDays: duration,
-      status: schedule ? 'paused' : 'running',
+      status: 'running',
       startDate: new Date().toISOString(),
     })
+  }
+
+  const handleStart = () => {
+    if (!title.trim() || totalWeight !== 100 || allPopups.length < 2) return
+    if (campaign.status !== 'live') {
+      setShowActivationConfirm(true)
+      return
+    }
+    submitTest()
   }
 
   const canSubmit = title.trim().length > 0 && totalWeight === 100 && allPopups.length >= 2
@@ -729,13 +724,7 @@ function StartABTestModal({
           </div>
 
           {/* AI Smart allocation */}
-          <label className="flex items-start gap-3 p-4 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50 transition-colors">
-            <input
-              type="checkbox"
-              checked={aiEnabled}
-              onChange={(e) => setAiEnabled(e.target.checked)}
-              className="w-4 h-4 accent-violet-600 mt-0.5 shrink-0"
-            />
+          <div className="flex items-start gap-3 p-4 rounded-xl border border-slate-200">
             <div>
               <div className="flex items-center gap-1.5">
                 <Zap className="w-3.5 h-3.5 text-amber-500" />
@@ -745,7 +734,7 @@ function StartABTestModal({
                 AI continuously shifts more traffic to better-performing variants as results come in.
               </p>
             </div>
-          </label>
+          </div>
 
           {/* Winner disclaimer */}
           <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 flex items-start gap-3">
@@ -763,21 +752,44 @@ function StartABTestModal({
             Cancel
           </button>
           <button
-            onClick={() => handleStart(true)}
-            disabled={!canSubmit}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 font-medium hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          >
-            <Calendar className="w-4 h-4" /> Create and schedule
-          </button>
-          <button
-            onClick={() => handleStart(false)}
+            onClick={handleStart}
             disabled={!canSubmit}
             className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
-            Create and publish
+            Start A/B Testing Now
           </button>
         </div>
       </div>
+
+      {/* Campaign activation confirmation */}
+      {showActivationConfirm && (
+        <div className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-8 w-full max-w-md shadow-2xl">
+            <h3 className="text-lg font-bold text-slate-900 mb-2">Campaign is not active</h3>
+            <p className="text-sm text-slate-500 mb-6">
+              Selected campaign is not active yet. Do you want to activate the campaign now?
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setShowActivationConfirm(false)}
+                className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 font-medium hover:bg-slate-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  onActivate()
+                  setShowActivationConfirm(false)
+                  submitTest()
+                }}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-violet-600 text-white text-sm font-medium hover:bg-violet-700 transition-colors"
+              >
+                Yes, activate and run A/B testing now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

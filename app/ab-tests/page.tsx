@@ -1,15 +1,16 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Zap, Trophy, TrendingUp, Clock, Pause, Play, ChevronDown, ChevronUp } from 'lucide-react'
+import { Plus, Zap, Trophy, TrendingUp, Clock, Pause, Play, ChevronDown, ChevronUp, Flag, CheckCircle2 } from 'lucide-react'
 import { useStore } from '@/lib/store'
 import { cn, formatDate, formatPercent } from '@/lib/utils'
-import type { Campaign, Popup, ABTest } from '@/lib/types'
+import type { Campaign, Popup, ABTest, ABTestVariant } from '@/lib/types'
 
 export default function ABTestsPage() {
   const { abTests, campaigns, popups, updateABTest } = useStore()
   const [expandedId, setExpandedId] = useState<string | null>(abTests[0]?.id || null)
   const [showCreate, setShowCreate] = useState(false)
+  const [forceFinishTest, setForceFinishTest] = useState<ABTest | null>(null)
 
   const getCampaign = (id: string) => campaigns.find((c) => c.id === id)
   const getPopup = (id: string) => popups.find((p) => p.id === id)
@@ -63,11 +64,6 @@ export default function ABTestsPage() {
                     })}>
                       {test.status}
                     </span>
-                    {test.aiEnabled && (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium flex items-center gap-1">
-                        <Zap className="w-3 h-3" /> AI Smart Allocation
-                      </span>
-                    )}
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Campaign: {campaign?.name || 'Unknown'} · Started {formatDate(test.startDate)} · {test.durationDays} day{test.durationDays !== 1 ? 's' : ''}
@@ -98,10 +94,16 @@ export default function ABTestsPage() {
 
                 <div className="flex items-center gap-2 shrink-0">
                   {test.status === 'running' && (
-                    <button onClick={() => updateABTest(test.id, { status: 'paused' })}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50">
-                      <Pause className="w-3.5 h-3.5" /> Pause
-                    </button>
+                    <>
+                      <button onClick={() => setForceFinishTest(test)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-200 text-xs font-medium text-violet-600 hover:bg-violet-50 transition-colors">
+                        <Flag className="w-3.5 h-3.5" /> Force Finish
+                      </button>
+                      <button onClick={() => updateABTest(test.id, { status: 'paused' })}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50">
+                        <Pause className="w-3.5 h-3.5" /> Pause
+                      </button>
+                    </>
                   )}
                   {test.status === 'paused' && (
                     <button onClick={() => updateABTest(test.id, { status: 'running' })}
@@ -121,12 +123,6 @@ export default function ABTestsPage() {
                 <div className="border-t border-slate-100 p-5 bg-slate-50">
                   <div className="mb-4 flex items-center justify-between">
                     <h4 className="text-sm font-semibold text-slate-700">Variants</h4>
-                    {test.aiEnabled && (
-                      <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5">
-                        <Zap className="w-3.5 h-3.5 text-amber-600" />
-                        <span className="text-xs text-amber-700 font-medium">AI will auto-allocate traffic to the best variant</span>
-                      </div>
-                    )}
                   </div>
 
                   <div className="space-y-3">
@@ -191,18 +187,12 @@ export default function ABTestsPage() {
                     })}
                   </div>
 
-                  {/* AI allocation info */}
-                  {test.aiEnabled && test.status === 'running' && (
-                    <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl p-4">
-                      <div className="flex items-start gap-3">
-                        <Zap className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
-                        <div>
-                          <p className="text-sm font-medium text-amber-800">Smart allocation active</p>
-                          <p className="text-xs text-amber-700 mt-0.5">
-                            After the test duration, AI will automatically route 100% of traffic to the best-performing variant.
-                          </p>
-                        </div>
-                      </div>
+                  {/* Auto-route info */}
+                  {test.status === 'running' && (
+                    <div className="mt-4 bg-slate-100 border border-slate-200 rounded-xl p-4">
+                      <p className="text-xs text-slate-600">
+                        After the test duration finishes, system will automatically route 100% of traffic to the best-performing variant and disable all other variants.
+                      </p>
                     </div>
                   )}
                 </div>
@@ -233,6 +223,129 @@ export default function ABTestsPage() {
           }}
         />
       )}
+
+      {forceFinishTest && (
+        <ForceFinishModal
+          test={forceFinishTest}
+          onClose={() => setForceFinishTest(null)}
+          onConfirm={(winnerId) => {
+            updateABTest(forceFinishTest.id, {
+              status: 'completed',
+              winnerVariantId: winnerId ?? undefined,
+            })
+            setForceFinishTest(null)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function ForceFinishModal({
+  test,
+  onClose,
+  onConfirm,
+}: {
+  test: ABTest
+  onClose: () => void
+  onConfirm: (winnerId: string | null) => void
+}) {
+  const bestVariant = [...test.variants].sort((a, b) => {
+    const rateA = a.visitors > 0 ? a.optins / a.visitors : 0
+    const rateB = b.visitors > 0 ? b.optins / b.visitors : 0
+    return rateB - rateA
+  })[0]
+
+  const [choice, setChoice] = useState<'keep' | 'best' | null>(null)
+
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+        <div className="px-6 pt-6 pb-4">
+          <div className="flex items-center gap-3 mb-1">
+            <div className="w-9 h-9 rounded-xl bg-violet-100 flex items-center justify-center shrink-0">
+              <Flag className="w-4.5 h-4.5 text-violet-600" />
+            </div>
+            <h2 className="text-lg font-bold text-slate-900">Force finish test</h2>
+          </div>
+          <p className="text-sm text-slate-500 mt-2">
+            End <span className="font-medium text-slate-700">{test.name}</span> early. Choose how to proceed after the test stops.
+          </p>
+        </div>
+
+        <div className="px-6 pb-6 space-y-3">
+          {/* Option 1 — keep current */}
+          <button
+            onClick={() => setChoice('keep')}
+            className={cn(
+              'w-full text-left p-4 rounded-xl border-2 transition-colors',
+              choice === 'keep' ? 'border-violet-500 bg-violet-50' : 'border-slate-200 hover:border-slate-300'
+            )}
+          >
+            <div className="flex items-start gap-3">
+              <div className={cn('w-5 h-5 rounded-full border-2 mt-0.5 shrink-0 flex items-center justify-center transition-colors',
+                choice === 'keep' ? 'border-violet-500 bg-violet-500' : 'border-slate-300'
+              )}>
+                {choice === 'keep' && <CheckCircle2 className="w-4 h-4 text-white" />}
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Keep current active popup</p>
+                <p className="text-xs text-slate-500 mt-0.5">Stop the test without declaring a winner. Traffic continues as-is with the existing split.</p>
+              </div>
+            </div>
+          </button>
+
+          {/* Option 2 — best performing */}
+          <button
+            onClick={() => setChoice('best')}
+            className={cn(
+              'w-full text-left p-4 rounded-xl border-2 transition-colors',
+              choice === 'best' ? 'border-violet-500 bg-violet-50' : 'border-slate-200 hover:border-slate-300'
+            )}
+          >
+            <div className="flex items-start gap-3">
+              <div className={cn('w-5 h-5 rounded-full border-2 mt-0.5 shrink-0 flex items-center justify-center transition-colors',
+                choice === 'best' ? 'border-violet-500 bg-violet-500' : 'border-slate-300'
+              )}>
+                {choice === 'best' && <CheckCircle2 className="w-4 h-4 text-white" />}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-semibold text-slate-900">Choose best performing popup</p>
+                  <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-medium flex items-center gap-1 shrink-0">
+                    <Trophy className="w-3 h-3" /> Recommended
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Route 100% of traffic to{' '}
+                  <span className="font-medium text-slate-700">{bestVariant.popupName}</span>
+                  {bestVariant.visitors > 0
+                    ? ` (${formatPercent((bestVariant.optins / bestVariant.visitors) * 100)} opt-in rate)`
+                    : ' (no data yet)'}
+                  .
+                </p>
+              </div>
+            </div>
+          </button>
+
+          <div className="flex gap-3 pt-2">
+            <button onClick={onClose}
+              className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-700 font-medium hover:bg-slate-50 transition-colors">
+              Cancel
+            </button>
+            <button
+              onClick={() => {
+                if (choice === 'keep') onConfirm(null)
+                else if (choice === 'best') onConfirm(bestVariant.popupId)
+              }}
+              disabled={choice === null}
+              className="flex-1 px-4 py-2.5 rounded-xl bg-violet-600 text-white text-sm font-medium hover:bg-violet-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              Finish Test
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }
@@ -357,9 +470,7 @@ function CreateABTestModal({
             </div>
           </div>
 
-          <label className="flex items-start gap-3 p-4 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
-            <input type="checkbox" checked={aiEnabled} onChange={(e) => setAiEnabled(e.target.checked)}
-              className="w-4 h-4 accent-violet-600 mt-0.5" />
+          <div className="flex items-start gap-3 p-4 rounded-xl border border-slate-200">
             <div>
               <div className="flex items-center gap-1.5">
                 <Zap className="w-3.5 h-3.5 text-amber-500" />
@@ -367,7 +478,7 @@ function CreateABTestModal({
               </div>
               <p className="text-xs text-slate-500 mt-0.5">After the test period, AI automatically routes all traffic to the winning variant.</p>
             </div>
-          </label>
+          </div>
         </div>
 
         <div className="flex gap-3 mt-6">
